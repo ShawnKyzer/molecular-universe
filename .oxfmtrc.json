@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 110,
+  "singleQuote": true,
+  "ignorePatterns": [
+    "dist",
+    "dist-desktop",
+    "release",
+    "artifacts",
+    "public",
+    "data",
+    "docs",
+    "**/*.md",
+    "package-lock.json"
+  ]
+}
