@@ -3,7 +3,9 @@ import {
   BufferGeometry,
   Color,
   DynamicDrawUsage,
+  Matrix4,
   Mesh,
+  type Object3D,
   type ShaderMaterial,
   Vector3,
   Vector4,
@@ -157,6 +159,8 @@ export interface CrystalOptions {
   seed?: number;
   /** Lets `setOpacity` blend the crystal over what lies inside it. */
   fades?: boolean;
+  /** The studio lamps turn with this object, for a scene that the show may rotate. Default: fixed in the world. */
+  studio?: Object3D;
   /** Also builds the mirror image for a polished floor. */
   reflected?: boolean;
 }
@@ -167,8 +171,8 @@ export interface Crystal {
   setOffsets(offsets: ArrayLike<number>): void;
   /** `n` uniform points on the present surface in object space, xyz packed. */
   surfacePoints(n: number, rng: Rng): Float32Array;
-  /** Needs the option `fades`. */
-  setOpacity(value: number): void;
+  /** Needs the option `fades`. The mirror image may fade on its own. */
+  setOpacity(value: number, reflected?: number): void;
   /**
    * Mirror image, with the option `reflected`. Give it the pose of `mesh` under a parent whose y scale is
    * negative. It darkens with the depth below the floor at world height `floor.value`.
@@ -226,6 +230,7 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
 
   const { raySteps } = ctx.quality;
   const opacity = { value: 1 };
+  const mirrored = { value: 1 };
   const uniforms = {
     uPlanes: { value: uniformPlanes },
     uTint: { value: options.tint ?? new Color(0.82, 0.93, 1) },
@@ -234,6 +239,7 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
     uSize: { value: sizeOf(packed, count) },
     uSeed: { value: options.seed ?? ctx.rng.range(0, 100) },
     uOpacity: opacity,
+    uStudio: { value: options.studio?.matrixWorld ?? new Matrix4() },
   };
   const transparent = options.fades ?? false;
   const mesh = new Mesh(
@@ -243,7 +249,7 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
         vertexShader,
         fragmentShader,
         transparent,
-        defines: { PLANES: count, SAMPLES: raySteps >= 72 ? 4 : raySteps >= 48 ? 2 : 1 },
+        defines: { PLANES: count, SAMPLES: raySteps >= 96 ? 4 : raySteps >= 72 ? 2 : 1 },
         uniforms,
       }),
     ),
@@ -256,8 +262,8 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
       vertexShader,
       fragmentShader,
       transparent,
-      defines: { PLANES: count, SAMPLES: raySteps >= 72 ? 2 : 1, REFLECTION: '' },
-      uniforms: { ...uniforms, uFloor: floor },
+      defines: { PLANES: count, SAMPLES: 1, REFLECTION: '' },
+      uniforms: { ...uniforms, uOpacity: mirrored, uFloor: floor },
     });
     reflection = { mesh: new Mesh(geometry, ctx.track.add(material)), floor };
   }
@@ -265,17 +271,22 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
   return {
     mesh,
     reflection,
-    setOpacity(value) {
+    setOpacity(value, reflected = value) {
       opacity.value = value;
       mesh.visible = value > 0.001;
-      if (reflection) reflection.mesh.visible = mesh.visible;
+      if (!reflection) return;
+      mirrored.value = reflected;
+      reflection.mesh.visible = reflected > 0.001;
     },
     setOffsets(offsets) {
+      let changed = false;
       for (let i = 0; i < count; i++) {
+        if (packed[i * 4 + 3] === offsets[i]) continue;
+        changed = true;
         packed[i * 4 + 3] = offsets[i]!;
         uniformPlanes[i]!.w = offsets[i]!;
       }
-      rebuild();
+      if (changed) rebuild();
     },
     surfacePoints(n, rng) {
       const p = position.array;

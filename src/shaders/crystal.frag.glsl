@@ -10,6 +10,8 @@ uniform float uGrowth;
 uniform float uSize;
 uniform float uSeed;
 uniform float uOpacity;
+// Only its rotation counts.
+uniform mat4 uStudio;
 #ifdef REFLECTION
 uniform float uFloor;
 #endif
@@ -27,13 +29,14 @@ vec3 surroundings(vec3 d) {
   d = gRotation * d;
   vec3 k = max(vec3(dot(d, uKeyDir), dot(d, uFillDir), dot(d, uRimDir)), 0.0);
   k *= k * k;
+  d = d * mat3(uStudio);
   // Real softboxes fall off and drift in hue; an even panel would turn a whole facet into flat paint.
   vec3 wave = sin(d * vec3(9.3, 11.1, 8.7) + d.yzx * 4.3 + vec3(0.4, 2.1, 4.4));
   float falloff = 0.52 + 0.27 * (wave.x + wave.y * wave.z);
   vec3 panels = mu_studio(d);
   panels = mix(panels, vec3(dot(panels, vec3(0.3, 0.5, 0.2))) * vec3(0.92, 1.0, 1.08), 0.5);
   vec3 c = panels * falloff * falloff * uEnv + uFogColor * (1.4 + 0.8 * d.y);
-  c += (uKeyColor * k.x * 0.2 + uFillColor * k.y * 0.26 + uRimColor * k.z * 0.13) * (0.25 + 1.1 * falloff);
+  c += (uKeyColor * k.x * 0.22 + uFillColor * k.y * 0.24 + uRimColor * k.z * 0.08) * (0.25 + 1.1 * falloff);
   return c;
 }
 
@@ -98,7 +101,7 @@ float trace(vec3 p, vec3 d, vec3 view, int plane, float ior, vec3 channel, float
       light += energy * (1.0 - reflected) * dot(surroundings(o), channel) * bent;
     }
     energy *= reflected;
-    if (energy < 0.02) break;
+    if (energy < 0.04) break;
     d = reflect(d, n);
   }
   return light;
