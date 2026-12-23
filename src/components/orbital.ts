@@ -1,5 +1,18 @@
-import { BackSide, BoxGeometry, type Color, Mesh, type ShaderMaterial, Vector3, Vector4 } from 'three';
+import {
+  BackSide,
+  BoxGeometry,
+  type Color,
+  Data3DTexture,
+  LinearFilter,
+  Mesh,
+  RedFormat,
+  RepeatWrapping,
+  type ShaderMaterial,
+  Vector3,
+  Vector4,
+} from 'three';
 import { createShaderMaterial, type Uniforms } from '../engine/materials';
+import { Rng } from '../engine/rng';
 import fragmentShader from '../shaders/orbital.frag.glsl?raw';
 import vertexShader from '../shaders/orbital.vert.glsl?raw';
 import type { SceneContext } from '../types';
@@ -24,7 +37,13 @@ interface Wave {
   angular: Float64Array;
   /** Coefficients of the Laguerre polynomial L, including the radial normalisation. */
   radial: [number, number, number, number];
+  /** |p| of the sphere that holds the share `ENCLOSED` of the electron. */
+  edge: number;
+  /** Square root of the mean density the electron sees; it evens out compact and wide orbitals. */
+  typical: number;
 }
+
+const ENCLOSED = 0.97;
 
 /** [index into `angular`, factor] of each real spherical harmonic, by l and then m + l. */
 const HARMONICS: [index: number, factor: number][][][] = [
@@ -73,7 +92,22 @@ function waveOf(n: number, l: number, m: number): Wave {
     const binomial = FACTORIAL[top]! / (FACTORIAL[degree - i]! * FACTORIAL[2 * l + 1 + i]!);
     radial[i] = (norm * (i % 2 ? -1 : 1) * binomial) / FACTORIAL[i]!;
   }
-  const wave = { angular, radial };
+
+  // Radial integrals over q = |p|, whose step cancels out of both results.
+  const step = 0.02;
+  const shells: number[] = [];
+  let total = 0;
+  let square = 0;
+  for (let q = step / 2; q < 60; q += step) {
+    const value = (Math.exp(-q / 2) * laguerre(radial, q) * q ** l) ** 2;
+    const shell = value * q * q;
+    total += shell;
+    square += shell * value;
+    shells.push(shell);
+  }
+  let inside = 0;
+  const edge = shells.findIndex((shell) => (inside += shell) >= total * ENCLOSED) * step;
+  const wave = { angular, radial, edge, typical: Math.sqrt(square / total / (4 * Math.PI)) };
   waves.set(key, wave);
   return wave;
 }
@@ -105,32 +139,13 @@ export function orbitalDensity(n: number, l: number, m: number, x: number, y: nu
   return psi * psi;
 }
 
-/** Share of the electron inside the drawn sphere. */
-const ENCLOSED = 0.97;
 const ORBITAL_VECTORS = 8;
 
 /** Writes one orbital as the shader reads it: six angular vectors, the radial vector, and the scales. */
 function writeState({ n, l, m }: OrbitalState, radius: number, out: Vector4[], at: number): void {
-  const { angular, radial } = waveOf(n, l, m);
+  const { angular, radial, edge, typical } = waveOf(n, l, m);
   for (let i = 0; i < 6; i++) out[at + i]!.fromArray(angular, i * 4);
   out[at + 6]!.fromArray(radial);
-
-  // Radial integrals in q = 2r / n, whose step cancels out of both results.
-  const step = 0.02;
-  let total = 0;
-  let square = 0;
-  const shells: number[] = [];
-  for (let q = step / 2; q < 60; q += step) {
-    const value = Math.exp(-q / 2) * laguerre(radial, q) * q ** l;
-    const shell = value * value * q * q;
-    total += shell;
-    square += shell * value * value;
-    shells.push(shell);
-  }
-  let inside = 0;
-  const edge = shells.findIndex((shell) => (inside += shell) >= total * ENCLOSED) * step;
-  // The square root of the mean density seen by the electron evens out compact and wide orbitals.
-  const typical = Math.sqrt(square / total / (4 * Math.PI));
   out[at + 7]!.set(edge / radius, 1 / typical, 0, 0);
 }
 
@@ -163,13 +178,17 @@ export interface Orbital extends Volume {
   setStates(from: OrbitalState, to: OrbitalState): void;
   /** 0 shows `from`, 1 shows `to`; between them the cloud is their quantum superposition. */
   setMix(k: number): void;
+  /** Points inside the visible lobes in mesh space, xyz packed. */
+  surfacePoints(n: number, rng: Rng): Float32Array;
 }
 
 /** Glowing cloud of a hydrogen orbital that fills a sphere of the given radius around the mesh origin. */
 export function createOrbital(ctx: SceneContext, options: OrbitalOptions): Orbital {
   const radius = options.radius ?? 10;
   const vectors = Array.from({ length: ORBITAL_VECTORS * 2 }, () => new Vector4());
+  let states: [OrbitalState, OrbitalState];
   const setStates = (from: OrbitalState, to: OrbitalState) => {
+    states = [from, to];
     writeState(from, radius, vectors, 0);
     writeState(to, radius, vectors, ORBITAL_VECTORS);
   };
@@ -192,6 +211,25 @@ export function createOrbital(ctx: SceneContext, options: OrbitalOptions): Orbit
     setStates,
     setMix(k) {
       weights.value.set(Math.cos((k * Math.PI) / 2), Math.sin((k * Math.PI) / 2), 0, 0);
+    },
+    surfacePoints(n, rng) {
+      const second = weights.value.y > weights.value.x ? 1 : 0;
+      const state = states[second];
+      const { x: scale, y: bright } = vectors[second * ORBITAL_VECTORS + 7]!;
+      const bohr = (scale * state.n) / 2;
+      const points = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        // Every orbital fills more than a tenth of its box, so 60 tries practically always hit.
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const x = rng.range(-radius, radius);
+          const y = rng.range(-radius, radius);
+          const z = rng.range(-radius, radius);
+          points.set([x, y, z], i * 3);
+          const density = orbitalDensity(state.n, state.l, state.m, x * bohr, y * bohr, z * bohr);
+          if (density * bright * bright > 0.25) break;
+        }
+      }
+      return points;
     },
   };
 }
@@ -230,6 +268,23 @@ export function createDensityCloud(
   );
 }
 
+/** One byte of white noise per cell of a tiling 32-cell cube, for the grain. */
+function createNoise(): Data3DTexture {
+  const size = 32;
+  const rng = new Rng(1);
+  const texture = new Data3DTexture(
+    Uint8Array.from({ length: size ** 3 }, () => rng.int(256)),
+    size,
+    size,
+    size,
+  );
+  texture.format = RedFormat;
+  texture.minFilter = texture.magFilter = LinearFilter;
+  texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createVolume(
   ctx: SceneContext,
   radius: number,
@@ -254,6 +309,7 @@ function createVolume(
         uRadius: { value: radius },
         uOpacity: opacity,
         uThickness: { value: options.thickness ?? 1 },
+        uNoise: { value: ctx.track.add(createNoise()) },
         uGrain: { value: options.grain ?? 0.5 },
       },
     }),

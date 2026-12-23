@@ -9,6 +9,10 @@ uniform float uClarity;
 uniform float uGrowth;
 uniform float uSize;
 uniform float uSeed;
+uniform float uOpacity;
+#ifdef REFLECTION
+uniform float uFloor;
+#endif
 varying float vDepth;
 flat varying float vFace;
 flat varying vec3 vEye;
@@ -121,6 +125,10 @@ vec3 veils(vec3 p, vec3 d, float reach) {
 void main() {
   mu_presenceDiscard();
   gRotation = mat3(modelMatrix) / length(modelMatrix[0].xyz);
+  #ifdef REFLECTION
+  // The mirror image shows light that met the real crystal, so directions flip back.
+  gRotation = mat3(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0) * gRotation;
+  #endif
   int face = int(vFace + 0.5);
   vec3 flatNormal = uPlanes[face].xyz;
   vec3 dx = dFdx(vMuPosition);
@@ -202,7 +210,11 @@ void main() {
   float band = smoothstep(0.35, 0.5, abs(fract(inner) - 0.5)) * mu_hash11(floor(inner) + uSeed + 3.0);
   color += milk * band * uGrowth * 0.07 * zoneFade;
 
+  #ifdef REFLECTION
+  float below = uFloor - (modelMatrix * vec4(vMuPosition, 1.0)).y;
+  color *= exp(-0.14 * max(below, 0.0));
+  #endif
   color = mu_applyFog(color, vDepth);
   mu_presenceGlow(color);
-  gl_FragColor = vec4(color, 1.0);
+  gl_FragColor = vec4(color, uOpacity);
 }

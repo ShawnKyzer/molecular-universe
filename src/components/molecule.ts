@@ -82,6 +82,7 @@ export class Molecule {
   #texture: DataTexture;
   #radii: Float32Array;
   #state: InstancedBufferAttribute;
+  #atoms: InstancedBufferAttribute;
   #rods: number[][];
   #refraction: boolean;
   #uniforms = {
@@ -154,7 +155,8 @@ totalEmissiveRadiance += diffuseColor.rgb * (muRim * mix(0.25, 0.9, uGlass) + uG
     atomGeometry.setAttribute('position', sphere.getAttribute('position'));
     atomGeometry.setAttribute('normal', sphere.getAttribute('normal'));
     atomGeometry.setAttribute('color', new InstancedBufferAttribute(colors, 3));
-    atomGeometry.setAttribute('aAtom', new InstancedBufferAttribute(atoms, 3));
+    this.#atoms = new InstancedBufferAttribute(atoms, 3);
+    atomGeometry.setAttribute('aAtom', this.#atoms);
     atomGeometry.instanceCount = count;
     this.atomMaterial = track.add(
       patchMaterial(
@@ -345,6 +347,12 @@ totalEmissiveRadiance = muHot * (0.55 + 0.9 * muEdge);`,
   setBond(bond: number, strength: number, heat: number): void {
     for (const rod of this.#rods[bond]!) this.#state.setXY(rod, strength, heat);
     this.#state.needsUpdate = true;
+  }
+
+  /** Scales one atom's sphere: an atom that loses its outer electrons shrinks. */
+  setAtomSize(atom: number, factor: number): void {
+    this.#atoms.setY(atom, this.#radii[atom]! * factor);
+    this.#atoms.needsUpdate = true;
   }
 
   /** Points on the atoms' spheres in the parent's space. */

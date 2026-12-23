@@ -11,6 +11,7 @@ import {
   Points,
   type ShaderMaterial,
   Vector3,
+  Vector4,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scaled } from '../engine/context';
@@ -22,6 +23,11 @@ const FLOW = /* glsl */ `
 uniform vec3 uBox;
 uniform vec3 uFlow;
 uniform float uSwirl;
+uniform vec4 uWave;
+float mu_waveFront(vec3 p) {
+  float d = (length(p) - uWave.x) / uWave.y;
+  return exp(-d * d);
+}
 vec3 mu_drift(vec3 seed, float phase) {
   vec3 p = seed * uBox + uFlow * uTime * (0.6 + 0.8 * phase);
   p += mu_curl(p * 0.06 + uTime * 0.012) * uSwirl;
@@ -33,6 +39,10 @@ float mu_wall(vec3 p) {
   return 1.0 - smoothstep(0.82, 1.0, max(e.x, max(e.y, e.z)));
 }`;
 
+/** Spherical wave around the origin that lifts particles as it passes: radius, width, push, extra light. */
+export type Wave = { value: Vector4 };
+const STILL: Wave = { value: new Vector4(0, 1, 0, 0) };
+
 export interface ParticleOptions {
   count: number;
   /** Full box size in world units, centred on the object. */
@@ -43,6 +53,7 @@ export interface ParticleOptions {
   brightness?: number;
   flow?: Vector3;
   swirl?: number;
+  wave?: Wave;
 }
 
 /** Fine glowing dust. Additive, soft, and faded by distance; it never flickers. */
@@ -76,6 +87,7 @@ export function createParticles(
         uFlow: { value: options.flow ?? new Vector3(0.12, 0.2, 0.05) },
         uSwirl: { value: options.swirl ?? 1.6 },
         uBright: { value: options.brightness ?? 1 },
+        uWave: options.wave ?? STILL,
       },
       vertexShader: /* glsl */ `
 #include <mu_noise>
@@ -90,6 +102,8 @@ varying vec3 vColor;
 ${FLOW}
 void main() {
   vec3 p = mu_drift(position, aLook.y);
+  float front = mu_waveFront(p);
+  p += p / max(length(p), 1e-3) * front * uWave.z;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float depth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -101,7 +115,7 @@ void main() {
   float fog = exp(-uFogDensity * depth * uFogDensity * depth);
   float near = smoothstep(1.0, 6.0, depth);
   float pulse = 0.75 + 0.25 * sin(uTime * (0.3 + 0.5 * aLook.y) + aLook.y * 40.0);
-  vColor = aColor * uBright * energy * fog * near * pulse * mu_wall(p) * uPresence;
+  vColor = aColor * uBright * energy * fog * near * pulse * mu_wall(p) * uPresence * (1.0 + front * uWave.w);
 }`,
       fragmentShader: /* glsl */ `
 varying vec3 vColor;
@@ -130,6 +144,7 @@ export interface DrifterOptions {
   /** One colour per instance, picked at random; multiplied with vertex colours if the geometry has them. */
   colors?: readonly Color[];
   spin?: number;
+  wave?: Wave;
 }
 
 /** Instances of a small solid shape that tumble through the fluid: ions, waters, distant proteins. */
@@ -171,6 +186,7 @@ export function createDrifters(
         uSwirl: { value: options.swirl ?? 1.4 },
         uClear: { value: options.clear ?? 0 },
         uSpin: { value: options.spin ?? 0.25 },
+        uWave: options.wave ?? STILL,
       },
       vertexPars: `
 #include <mu_noise>
@@ -189,9 +205,12 @@ vec3 mu_turn(vec3 v, vec3 axis, float angle) {
 vec3 c = mu_drift(aSeed.xyz, aSpin.w);
 float far = length(c);
 c *= 1.0 + uClear * exp(-far / max(uClear, 1e-3)) / max(far, 0.5);
+c += c / max(length(c), 1e-3) * mu_waveFront(c) * uWave.z;
+// A body that reaches the lens would fill the frame, so it shrinks away first.
+float close = smoothstep(7.0, 17.0, distance((modelMatrix * vec4(c, 1.0)).xyz, cameraPosition));
 float angle = uTime * uSpin * (0.5 + aSpin.w) + aSpin.w * 40.0;
 // Shrinks to nothing at the walls, so the wrap cannot pop.
-p = c + mu_turn(p, aSpin.xyz, angle) * aSeed.w * mu_wall(c);
+p = c + mu_turn(p, aSpin.xyz, angle) * aSeed.w * mu_wall(c) * close;
 n = mu_turn(n, aSpin.xyz, angle);
 vTint = aTint;`,
       fragmentPars: 'varying vec3 vTint;',

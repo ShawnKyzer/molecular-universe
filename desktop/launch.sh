@@ -75,10 +75,9 @@ run() {
 }
 
 if [ -e "$root/proc/driver/nvidia/version" ] && on_mains; then
-  # GLX comes first: in Electron on X11, gl-egl loses its first WebGL context and falls back to software compositing.
-  run nvidia-gl --use-angle=gl --ignore-gpu-blocklist "$@"
-  run nvidia-egl --use-angle=gl-egl --ignore-gpu-blocklist "$@"
-  run nvidia-vulkan --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist "$@"
+  # Not gl-egl or vulkan: in Electron on X11 the first loses its context and drops to software compositing, and the
+  # second has no WebGL 2.
+  run nvidia --use-angle=gl --ignore-gpu-blocklist "$@"
 fi
 run default "$@"
 exit "$status"

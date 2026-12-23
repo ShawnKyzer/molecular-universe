@@ -155,6 +155,10 @@ export interface CrystalOptions {
   growthLines?: number;
   /** Changes the inclusions. Default: drawn from `ctx.rng`. */
   seed?: number;
+  /** Lets `setOpacity` blend the crystal over what lies inside it. */
+  fades?: boolean;
+  /** Also builds the mirror image for a polished floor. */
+  reflected?: boolean;
 }
 
 export interface Crystal {
@@ -163,6 +167,13 @@ export interface Crystal {
   setOffsets(offsets: ArrayLike<number>): void;
   /** `n` uniform points on the present surface in object space, xyz packed. */
   surfacePoints(n: number, rng: Rng): Float32Array;
+  /** Needs the option `fades`. */
+  setOpacity(value: number): void;
+  /**
+   * Mirror image, with the option `reflected`. Give it the pose of `mesh` under a parent whose y scale is
+   * negative. It darkens with the depth below the floor at world height `floor.value`.
+   */
+  reflection: { mesh: Mesh<BufferGeometry, ShaderMaterial>; floor: { value: number } } | null;
 }
 
 /**
@@ -214,26 +225,51 @@ export function createCrystal(ctx: SceneContext, planes: Vector4[], options: Cry
   rebuild();
 
   const { raySteps } = ctx.quality;
-  const material = ctx.track.add(
-    createShaderMaterial(ctx.uniforms, {
+  const opacity = { value: 1 };
+  const uniforms = {
+    uPlanes: { value: uniformPlanes },
+    uTint: { value: options.tint ?? new Color(0.82, 0.93, 1) },
+    uClarity: { value: options.clarity ?? 0.8 },
+    uGrowth: { value: options.growthLines ?? 0.35 },
+    uSize: { value: sizeOf(packed, count) },
+    uSeed: { value: options.seed ?? ctx.rng.range(0, 100) },
+    uOpacity: opacity,
+  };
+  const transparent = options.fades ?? false;
+  const mesh = new Mesh(
+    geometry,
+    ctx.track.add(
+      createShaderMaterial(ctx.uniforms, {
+        vertexShader,
+        fragmentShader,
+        transparent,
+        defines: { PLANES: count, SAMPLES: raySteps >= 72 ? 4 : raySteps >= 48 ? 2 : 1 },
+        uniforms,
+      }),
+    ),
+  );
+  mesh.castShadow = true;
+  let reflection: Crystal['reflection'] = null;
+  if (options.reflected) {
+    const floor = { value: 0 };
+    const material = createShaderMaterial(ctx.uniforms, {
       vertexShader,
       fragmentShader,
-      defines: { PLANES: count, SAMPLES: raySteps >= 72 ? 4 : raySteps >= 48 ? 2 : 1 },
-      uniforms: {
-        uPlanes: { value: uniformPlanes },
-        uTint: { value: options.tint ?? new Color(0.82, 0.93, 1) },
-        uClarity: { value: options.clarity ?? 0.8 },
-        uGrowth: { value: options.growthLines ?? 0.35 },
-        uSize: { value: sizeOf(packed, count) },
-        uSeed: { value: options.seed ?? ctx.rng.range(0, 100) },
-      },
-    }),
-  );
-  const mesh = new Mesh(geometry, material);
-  mesh.castShadow = true;
+      transparent,
+      defines: { PLANES: count, SAMPLES: raySteps >= 72 ? 2 : 1, REFLECTION: '' },
+      uniforms: { ...uniforms, uFloor: floor },
+    });
+    reflection = { mesh: new Mesh(geometry, ctx.track.add(material)), floor };
+  }
 
   return {
     mesh,
+    reflection,
+    setOpacity(value) {
+      opacity.value = value;
+      mesh.visible = value > 0.001;
+      if (reflection) reflection.mesh.visible = mesh.visible;
+    },
     setOffsets(offsets) {
       for (let i = 0; i < count; i++) {
         packed[i * 4 + 3] = offsets[i]!;

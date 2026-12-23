@@ -74,7 +74,7 @@ export async function create(ctx: SceneContext) {
     root,
     pose,
     update(t: number) {
-      const leg = Math.floor(t / 6);
+      const leg = Math.max(0, Math.floor(t / 6));
       orbital.setStates(tour[leg % 4]!, tour[(leg + 1) % 4]!);
       const k = Math.min(1, Math.max(0, (t / 6 - leg - 0.6) / 0.4));
       orbital.setMix(k * k * (3 - 2 * k));

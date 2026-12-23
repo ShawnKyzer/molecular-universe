@@ -23,8 +23,8 @@ test.afterEach(async () => {
 });
 
 /** Starts the app the way launch.sh does. */
-async function start(profile: 'nvidia-gl' | 'default', ...args: string[]): Promise<Page> {
-  const nvidia = profile === 'nvidia-gl';
+async function start(profile: 'nvidia' | 'default', ...args: string[]): Promise<Page> {
+  const nvidia = profile === 'nvidia';
   const flags = nvidia ? ['--use-angle=gl', '--ignore-gpu-blocklist'] : [];
   const env = nvidia ? gpuEnv() : (process.env as Record<string, string>);
   app = await _electron.launch({
@@ -60,7 +60,7 @@ const windows = (): Promise<{ visible: boolean; fullscreen: boolean; onTop: bool
   );
 
 test('serves the bundle and nothing outside it', async () => {
-  const page = await start('nvidia-gl');
+  const page = await start('nvidia');
   expect(page.url()).toBe('app://bundle/');
   const answers = await page.evaluate(async () => {
     const get = async (url: string) => {
@@ -91,7 +91,7 @@ test('serves the bundle and nothing outside it', async () => {
 });
 
 test('plays fullscreen on the NVIDIA GPU, with a context that lasts and hardware compositing', async () => {
-  const page = await start('nvidia-gl');
+  const page = await start('nvidia');
   expect((await windows())[0]?.visible).toBe(false);
   await page.evaluate(() => {
     document.addEventListener('webglcontextlost', () => (document.title = 'lost'), true);
@@ -113,7 +113,7 @@ test('plays fullscreen on the NVIDIA GPU, with a context that lasts and hardware
 });
 
 test('manual mode toggles fullscreen and exits on request', async () => {
-  const page = await start('nvidia-gl');
+  const page = await start('nvidia');
   await probe(page);
   await expect.poll(windows).toMatchObject([{ fullscreen: true }]);
   await page.evaluate(() => (window as { desktop?: DesktopBridge }).desktop?.toggleFullscreen());
@@ -124,7 +124,7 @@ test('manual mode toggles fullscreen and exits on request', async () => {
 });
 
 test('screensaver mode covers every display and cannot be left by the page', async () => {
-  const page = await start('nvidia-gl', '--screensaver');
+  const page = await start('nvidia', '--screensaver');
   await probe(page);
   const displays = await app!.evaluate(({ screen }) =>
     screen.getAllDisplays().map((display) => display.bounds),
@@ -145,8 +145,8 @@ test('screensaver mode covers every display and cannot be left by the page', asy
 });
 
 for (const [profile, report, code] of [
-  ['nvidia-gl', null, 75],
-  ['nvidia-gl', 'AMD Radeon 890M', 75],
+  ['nvidia', null, 75],
+  ['nvidia', 'AMD Radeon 890M', 75],
   ['default', null, 1],
 ] as const) {
   test(`exits ${code} when ${profile} reports ${report}`, async () => {
@@ -160,12 +160,12 @@ for (const [profile, report, code] of [
 }
 
 test('exits 75 when the page never reports', async () => {
-  await start('nvidia-gl', '--screensaver');
+  await start('nvidia', '--screensaver');
   expect(await exitCode(app!)).toBe(75);
 });
 
 test('a crashed page ends the screensaver with an error', async () => {
-  const page = await start('nvidia-gl', '--screensaver');
+  const page = await start('nvidia', '--screensaver');
   await probe(page);
   const exited = exitCode(app!);
   await app!

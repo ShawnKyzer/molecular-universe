@@ -76,17 +76,15 @@ describe('launch.sh', () => {
     machine();
     expect(await launch(['--screensaver', 'two words'])).toBe(0);
     expect(starts()).toEqual([
-      'nvidia-gl|1|nvidia|--ozone-platform=x11 --use-angle=gl --ignore-gpu-blocklist --screensaver two words',
+      'nvidia|1|nvidia|--ozone-platform=x11 --use-angle=gl --ignore-gpu-blocklist --screensaver two words',
     ]);
   });
 
   it('moves to the next profile on exit 75 and leaves no NVIDIA settings behind', async () => {
     machine();
-    expect(await launch([], { STUB_RETRY: 'nvidia-gl nvidia-egl nvidia-vulkan' })).toBe(0);
+    expect(await launch([], { STUB_RETRY: 'nvidia' })).toBe(0);
     expect(starts()).toEqual([
-      'nvidia-gl|1|nvidia|--ozone-platform=x11 --use-angle=gl --ignore-gpu-blocklist',
-      'nvidia-egl|1|nvidia|--ozone-platform=x11 --use-angle=gl-egl --ignore-gpu-blocklist',
-      'nvidia-vulkan|1|nvidia|--ozone-platform=x11 --use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist',
+      'nvidia|1|nvidia|--ozone-platform=x11 --use-angle=gl --ignore-gpu-blocklist',
       'default|1||--ozone-platform=x11',
     ]);
   });
@@ -94,13 +92,13 @@ describe('launch.sh', () => {
   it('does not retry after any other failure, and passes the code on', async () => {
     machine();
     expect(await launch([], { STUB_EXIT: '1' })).toBe(1);
-    expect(profiles()).toEqual(['nvidia-gl']);
+    expect(profiles()).toEqual(['nvidia']);
   });
 
   it.each([
     ['on battery', { ac: false }, ['default']],
     ['without the NVIDIA driver', { nvidia: false }, ['default']],
-    ['on a desktop with no mains entry', { ac: null }, ['nvidia-gl']],
+    ['on a desktop with no mains entry', { ac: null }, ['nvidia']],
   ])('%s it tries %j', async (_name, hardware, expected) => {
     machine(hardware);
     expect(await launch([])).toBe(0);

@@ -1,4 +1,3 @@
-#include <mu_noise>
 #include <mu_light>
 uniform mat4 modelMatrix;
 uniform mat4 modelViewMatrix;
@@ -10,6 +9,8 @@ uniform float uRadius;
 uniform float uOpacity;
 uniform float uThickness;
 uniform float uGrain;
+// Tiling cells of white noise, 32 to a side.
+uniform sampler3D uNoise;
 varying vec3 vMuPosition;
 flat varying vec3 vEye;
 
@@ -82,15 +83,21 @@ float wave(vec3 p, out vec3 gradient, out vec3 tint) {
 }
 #endif
 
+float cells(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = p - i;
+  return texture(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 32.0).r;
+}
+
 // Two counter-flowing layers, so the grain boils without ever shearing apart.
 float flowingGrain(vec3 p) {
   float flow = uTime * (0.35 + 0.65 * uMotion) * 0.22;
   // Turned off the axes, so the noise lattice never lines up with a shell or the view.
   const mat3 TURN = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
   vec3 q = TURN * p / uRadius;
-  float coarse = mu_vnoise(q * 12.0 + vec3(flow, -flow * 0.7, 40.0));
+  float coarse = cells(q * 12.0 + vec3(flow, -flow * 0.7, 40.0));
   // Cells stay longer than a step at 72 steps; finer grain would only show the jitter pattern.
-  float fine = mu_vnoise(TURN * q * 28.0 + vec3(-flow * 1.7, 60.0, flow * 1.3) + coarse * 2.2);
+  float fine = cells(TURN * q * 28.0 + vec3(-flow * 1.7, 60.0, flow * 1.3) + coarse * 2.2);
   float mass = coarse * 0.5 + fine * 0.8;
   return max(1.0 + uGrain * (4.4 * mass * mass - 2.0), 0.0);
 }
@@ -107,23 +114,27 @@ void main() {
   if (far <= near) discard;
 
   mat3 rotation = mat3(modelMatrix) / length(modelMatrix[0].xyz);
-  float stride = (far - near) / float(STEPS);
+  // Equal steps for every ray: short chords cost less, and grain looks the same everywhere.
+  float stride = 2.0 * uRadius / float(STEPS);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 view = -(rotation * ray);
   vec3 light = vec3(0.0);
   float through = 1.0;
   for (int i = 0; i < STEPS; i++) {
-    vec3 p = vEye + ray * (near + (float(i) + jitter) * stride);
+    float t = near + (float(i) + jitter) * stride;
+    if (t > far) break;
+    vec3 p = vEye + ray * t;
     vec3 gradient;
     vec3 tint;
     float psi = wave(p, gradient, tint);
-    float density = psi * psi;
-    if (density < 0.01) continue;
+    // The offset ends the cloud at zero instead of on a visible edge.
+    float density = psi * psi - 0.025;
+    if (density < 0.0) continue;
     // Compressed: the density at a nucleus is a thousand times that of an outer lobe.
     // The faint tail drops faster than the density, which keeps lobes apart.
     float seen = density * density / ((0.16 + density) * (0.5 + abs(psi) + 0.12 * density));
     // Faint contour shells of equal probability give the eye a depth cue.
-    float shell = 0.5 + 0.5 * cos(log(density) * 3.6 - uTime * 0.25 * uMotion);
+    float shell = 0.5 + 0.5 * cos(log(density + 0.025) * 3.6 - uTime * 0.25 * uMotion);
     seen *= 0.84 + 0.4 * shell * shell;
     seen *= 1.0 - smoothstep(0.82, 1.0, length(p) / uRadius);
     seen *= flowingGrain(p);
@@ -139,7 +150,7 @@ void main() {
     color += mix(tint, vec3(1.0), 0.35) * core * 0.6;
     light += through * alpha * color;
     through *= 1.0 - alpha;
-    if (through < 0.01) break;
+    if (through < 0.02) break;
   }
 
   vec4 entry = modelViewMatrix * vec4(vEye + ray * near, 1.0);

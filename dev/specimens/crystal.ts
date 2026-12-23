@@ -28,7 +28,6 @@ export async function create(ctx: SceneContext) {
       return new Vector4(x / length, y / length, z / length, w * scale * (i === 4 || i === 5 ? stretch : 1));
     });
     const crystal = createCrystal(ctx, planes, options);
-    crystal.mesh.receiveShadow = true;
     root.add(crystal.mesh);
     return { ...crystal, offsets: planes.map((p) => p.w) };
   };

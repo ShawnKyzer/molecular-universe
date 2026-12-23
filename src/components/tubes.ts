@@ -71,7 +71,7 @@ export function buildTubes(paths: readonly TubePath[], sides = 8): BufferGeometr
         branch[v] = path.branch ?? 0;
         radius[v] = r;
         if (i < count - 1 && side < sides) {
-          index.set([v, v + row, v + 1, v + 1, v + row, v + row + 1], k);
+          index.set([v, v + 1, v + row, v + 1, v + row + 1, v + row], k);
           k += 6;
         }
       }
