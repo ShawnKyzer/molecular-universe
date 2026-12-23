@@ -56,8 +56,9 @@ describe('shouldLock', () => {
 
 describe('parseConfig', () => {
   it('reads valid settings', () => {
-    expect(parseConfig('{ "startAfterSeconds": 15, "runOnBattery": true }')).toEqual({
+    expect(parseConfig('{ "startAfterSeconds": 15, "stopAfterMinutes": 0, "runOnBattery": true }')).toEqual({
       startAfterSeconds: 15,
+      stopAfterMinutes: 0,
       runOnBattery: true,
     });
   });
@@ -69,12 +70,16 @@ describe('parseConfig', () => {
   it('falls back per field', () => {
     expect(parseConfig('{ "startAfterSeconds": 0, "runOnBattery": true }')).toEqual({
       startAfterSeconds: 120,
+      stopAfterMinutes: 15,
       runOnBattery: true,
     });
     expect(parseConfig('{ "startAfterSeconds": 30, "runOnBattery": "no" }')).toEqual({
       startAfterSeconds: 30,
+      stopAfterMinutes: 15,
       runOnBattery: false,
     });
     expect(parseConfig('{ "startAfterSeconds": 1e999 }')).toEqual(DEFAULT_CONFIG);
+    expect(parseConfig('{ "stopAfterMinutes": -1 }')).toEqual(DEFAULT_CONFIG);
+    expect(parseConfig('{ "stopAfterMinutes": 99999 }')).toEqual(DEFAULT_CONFIG);
   });
 });

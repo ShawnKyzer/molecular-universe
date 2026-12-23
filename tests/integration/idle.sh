@@ -403,6 +403,27 @@ expect app-term
 app_gone
 mock Active
 expect lock
+expect 'active-changed true'
+
+begin 'stops after the configured time, stays off, and still locks on return'
+echo '{ "startAfterSeconds": 1, "stopAfterMinutes": 0.02 }' >"$config"
+sleep 0.3
+running 300000
+expect app-term
+between 'app-start' app-term 1000 1900
+app_gone
+mock Idle 400000
+sleep 0.5
+[ "$(grep -c app-start "$MU_TEST_LOG")" = 1 ] || fail 'restarted in the same idle period'
+mock Active
+expect lock
+expect 'active-changed true'
+
+begin 'runs without a limit when stopAfterMinutes is 0'
+echo '{ "startAfterSeconds": 1, "stopAfterMinutes": 0 }' >"$config"
+sleep 0.3
+running
+never app-term 1
 
 begin 'locking by other means ends it, without a second lock on return'
 running 300000

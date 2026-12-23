@@ -42,6 +42,7 @@ let app = null;
  */
 let period = null;
 let lockTimer = 0;
+let stopTimer = 0;
 let quitting = false;
 
 const now = () => GLib.get_monotonic_time() / 1000;
@@ -194,6 +195,14 @@ function startApp() {
   const process = Gio.Subprocess.new(['setsid', ...command, '--screensaver'], Gio.SubprocessFlags.NONE);
   app = { process, pid: process.get_identifier(), killTimer: 0 };
   print('started');
+  if (config.stopAfterMinutes > 0) {
+    // Without the app's inhibitor GNOME blanks and locks as usual, so the GPU and the screen can rest.
+    stopTimer = after(config.stopAfterMinutes * 60_000, () => {
+      stopTimer = 0;
+      // While a lock is pending the app must keep covering the desktop.
+      if (!lockTimer) endApp('the time limit was reached');
+    });
+  }
   process.wait_async(null, onAppExit);
 }
 
@@ -223,6 +232,8 @@ function onAppExit(process, result) {
   if (app.killTimer && GLib.MainContext.default().find_source_by_id(app.killTimer)) {
     GLib.source_remove(app.killTimer);
   }
+  if (stopTimer) GLib.source_remove(stopTimer);
+  stopTimer = 0;
   app = null;
   if (period) period.endedAt = now();
   if (quitting) {

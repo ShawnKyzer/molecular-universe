@@ -1,6 +1,10 @@
 /** Decisions of the idle helper, free of GNOME APIs so they can be unit tested. All times are in seconds. */
 
-export const DEFAULT_CONFIG = Object.freeze({ startAfterSeconds: 120, runOnBattery: false });
+export const DEFAULT_CONFIG = Object.freeze({
+  startAfterSeconds: 120,
+  stopAfterMinutes: 15,
+  runOnBattery: false,
+});
 
 /** Reads idle.json, falling back to the default for each missing or invalid field. */
 export function parseConfig(text) {
@@ -11,9 +15,13 @@ export function parseConfig(text) {
     raw = null;
   }
   const start = raw?.startAfterSeconds;
+  const stop = raw?.stopAfterMinutes;
   const battery = raw?.runOnBattery;
   return {
     startAfterSeconds: Number.isFinite(start) && start >= 1 ? start : DEFAULT_CONFIG.startAfterSeconds,
+    // 0 means no limit. A day at most, which also keeps the timer within its 32 bits.
+    stopAfterMinutes:
+      Number.isFinite(stop) && stop >= 0 && stop <= 1440 ? stop : DEFAULT_CONFIG.stopAfterMinutes,
     runOnBattery: typeof battery === 'boolean' ? battery : DEFAULT_CONFIG.runOnBattery,
   };
 }
