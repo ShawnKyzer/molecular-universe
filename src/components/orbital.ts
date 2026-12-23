@@ -188,6 +188,7 @@ export function createOrbital(ctx: SceneContext, options: OrbitalOptions): Orbit
   const vectors = Array.from({ length: ORBITAL_VECTORS * 2 }, () => new Vector4());
   let states: [OrbitalState, OrbitalState];
   const setStates = (from: OrbitalState, to: OrbitalState) => {
+    if (states?.[0] === from && states[1] === to) return;
     states = [from, to];
     writeState(from, radius, vectors, 0);
     writeState(to, radius, vectors, ORBITAL_VECTORS);
@@ -216,17 +217,24 @@ export function createOrbital(ctx: SceneContext, options: OrbitalOptions): Orbit
       const second = weights.value.y > weights.value.x ? 1 : 0;
       const state = states[second];
       const { x: scale, y: bright } = vectors[second * ORBITAL_VECTORS + 7]!;
-      const bohr = (scale * state.n) / 2;
+      const wave = waveOf(state.n, state.l, state.m);
       const points = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
-        // Every orbital fills more than a tenth of its box, so 60 tries practically always hit.
-        for (let attempt = 0; attempt < 60; attempt++) {
+        // Reject points outside the ray-marched sphere before evaluating the wave.
+        for (let attempt = 0; ; attempt++) {
           const x = rng.range(-radius, radius);
           const y = rng.range(-radius, radius);
           const z = rng.range(-radius, radius);
-          points.set([x, y, z], i * 3);
-          const density = orbitalDensity(state.n, state.l, state.m, x * bohr, y * bohr, z * bohr);
-          if (density * bright * bright > 0.25) break;
+          const r2 = x * x + y * y + z * z;
+          if (r2 > radius * radius) continue;
+          const q = scale * Math.sqrt(r2);
+          const angular = angularPart(wave.angular, x * scale, y * scale, z * scale);
+          const psi = Math.exp(-q / 2) * laguerre(wave.radial, q) * angular;
+          if (attempt < 59 && Math.abs(psi) * bright <= 0.5) continue;
+          points[i * 3] = x;
+          points[i * 3 + 1] = y;
+          points[i * 3 + 2] = z;
+          break;
         }
       }
       return points;
@@ -298,7 +306,7 @@ function createVolume(
     createShaderMaterial(ctx.uniforms, {
       vertexShader,
       fragmentShader,
-      defines: { STEPS: ctx.quality.raySteps, ...defines },
+      defines: { STEPS: Math.max(32, Math.round((ctx.quality.raySteps * 2) / 3)), ...defines },
       // Back faces are drawn even with the camera inside; the shader reports the depth of the near side.
       side: BackSide,
       transparent: true,

@@ -20,7 +20,12 @@ import { element } from '../data/elements';
 import { scaled } from '../engine/context';
 import { hold, lerp, pingpong, ramp } from '../engine/ease';
 import { lighting } from '../engine/light-presets';
-import { createDepthMaterial, createShaderMaterial, type MaterialPatch, patchMaterial } from '../engine/materials';
+import {
+  createDepthMaterial,
+  createShaderMaterial,
+  type MaterialPatch,
+  patchMaterial,
+} from '../engine/materials';
 import type { Rng } from '../engine/rng';
 import type { SceneContext, SceneModule } from '../types';
 
@@ -32,7 +37,7 @@ const CHANGES = [
 ] satisfies [number, number][];
 const HALF_ANGLE = (104.5 * Math.PI) / 360;
 /** O–H distance in the water beat, in world units. */
-const BOND = 5.6;
+const BOND = 6.2;
 
 /** Orbitals of one electron, a water molecule sharing its electrons, and a lattice of millions of atoms. */
 export const atomic: SceneModule = {
@@ -88,7 +93,7 @@ export const atomic: SceneModule = {
     await ctx.yield();
 
     const salt = rng.next() < 0.5;
-    const lattice = createLattice(ctx, salt ? saltSites() : diamondSites(), salt ? 0.32 : 0.16);
+    const lattice = createLattice(ctx, salt ? saltSites() : diamondSites(), salt ? 0.2 : 0.16);
     lattice.root.rotation.set(rng.range(0.1, 0.4), rng.range(0, Math.PI), rng.range(-0.25, 0.25));
     root.add(lattice.root);
     await ctx.yield();
@@ -103,6 +108,8 @@ export const atomic: SceneModule = {
     const direction = rng.sign();
     const start = rng.range(0, Math.PI * 2);
     const tilt = rng.range(0.08, 0.28);
+    // Keep the bent molecule legible even when the seeded orbit would see it edge-on.
+    water.rotation.y = start + direction * ctx.seconds * 0.69 * 0.05;
     const gold = palette.reaction;
     let now = 0;
 
@@ -118,30 +125,30 @@ export const atomic: SceneModule = {
         orbital.mesh.rotation.y = Math.sin(t * 0.07) * 0.25;
 
         // The nucleus of the last orbital stays and becomes the oxygen of the water.
-        cloud.setOpacity(hold(beat, 0.545, 0.615, 0.755, 0.8));
+        cloud.setOpacity(hold(beat, 0.545, 0.615, 0.74, 0.785));
         const reach = BOND + 9 * (1 - ramp(beat, 0.56, 0.68)) ** 1.5;
         const swing = HALF_ANGLE + 0.7 * (1 - ramp(beat, 0.56, 0.7));
-        const joined = hold(beat, 0.56, 0.61, 0.76, 0.8);
+        const joined = hold(beat, 0.56, 0.61, 0.74, 0.78);
         hydrogens.forEach(({ side, position }, i) => {
           position.set(Math.sin(side * swing) * reach, -Math.cos(swing) * reach, 0);
           protons[i]!.position.copy(position);
           glow(protons[i]!, palette.text, joined * 0.75);
         });
-        glow(nucleus, NUCLEUS.copy(gold).lerp(red, ramp(beat, 0.53, 0.62)), 1 - ramp(beat, 0.76, 0.81));
+        glow(nucleus, NUCLEUS.copy(gold).lerp(red, ramp(beat, 0.53, 0.62)), 1 - ramp(beat, 0.74, 0.785));
 
-        lattice.settle.value = Math.min(1, Math.max(0, (beat - 0.745) / 0.225));
-        lattice.root.visible = beat > 0.745;
+        lattice.settle.value = Math.min(1, Math.max(0, (beat - 0.76) / 0.21));
+        lattice.root.visible = beat > 0.76;
       },
       pose(t, out) {
         const beat = pingpong(t / ctx.seconds);
         const angle = start + direction * t * 0.05;
         const height = tilt + 0.1 * Math.sin(t * 0.06);
-        const inside = hold(beat, 0.7, 0.85, 0.86, 1);
-        const distance = lerp(37, 35, ramp(beat, 0.1, 0.5)) - 5 * ramp(beat, 0.7, 0.8) - inside * 13;
+        const inside = hold(beat, 0.755, 0.84, 0.85, 0.96);
+        const distance = lerp(37, 36, ramp(beat, 0.1, 0.5)) - 2 * ramp(beat, 0.85, 0.96) - inside * 15;
         out.position
           .set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height))
           .multiplyScalar(distance);
-        out.target.set(0, 0, 0).addScaledVector(SIDE.crossVectors(out.position, UP).normalize(), -1.4);
+        out.target.set(0, 0, 0).addScaledVector(SIDE.crossVectors(out.position, UP).normalize(), -0.65);
         out.fov = 35;
         const solid = ramp(beat, 0.8, 0.88);
         out.focus = distance - lerp(0, 5, solid);
@@ -150,12 +157,12 @@ export const atomic: SceneModule = {
       },
       surfacePoints(n) {
         const points =
-          now > 0.72
+          now > 0.77
             ? lattice.surfacePoints(n, rng.fork())
             : now > 0.57
               ? waterPoints(n, rng.fork(), [oxygen, ...hydrogens])
               : orbital.surfacePoints(n, rng.fork());
-        const parent = now > 0.72 ? lattice.root : now > 0.57 ? water : orbital.mesh;
+        const parent = now > 0.77 ? lattice.root : now > 0.57 ? water : orbital.mesh;
         parent.updateWorldMatrix(true, false);
         const p = new Vector3();
         for (let i = 0; i < points.length; i += 3) {
@@ -312,7 +319,7 @@ interface Sites {
 /** Rock salt, a = 5.640 Å: a cube of alternating ions, drawn at 62 % of their ionic radii. */
 function saltSites(): Sites {
   const half = 3;
-  const scale = 0.74;
+  const scale = 0.68;
   const step = (5.64 / 2) * scale;
   const colors = [new Color(element(11).color), new Color(element(17).color)];
   const atoms: Site[] = [];
@@ -434,7 +441,12 @@ totalEmissiveRadiance += vTint * (0.62 * pow(1.0 - muNdv, 2.4) + 0.16 * pow(muNd
   for (let i = 0; i < atoms.length; i++) {
     for (let j = i + 1; j < atoms.length; j++) {
       if (atoms[i]!.at.distanceTo(atoms[j]!.at) > bond * 1.05) continue;
-      ends.push(...atoms[i]!.at.toArray(), Math.max(delays[i]!, delays[j]!), ...atoms[j]!.at.toArray(), stick);
+      ends.push(
+        ...atoms[i]!.at.toArray(),
+        Math.max(delays[i]!, delays[j]!),
+        ...atoms[j]!.at.toArray(),
+        stick,
+      );
     }
   }
   const pairs = new Float32Array(ends);
@@ -464,8 +476,8 @@ totalEmissiveRadiance *= 0.5 + 0.9 * muEdge;`,
   const rod = new CylinderGeometry(1, 1, 1, 12, 1, true);
   root.add(
     instanced(ctx, rod, { aFrom: [a, 4], aTo: [b, 4] }, bondPatch, {
-      color: palette.bond.clone().multiplyScalar(0.3),
-      emissive: palette.bond.clone().multiplyScalar(0.45),
+      color: palette.bond.clone().multiplyScalar(0.35),
+      emissive: palette.bond.clone().multiplyScalar(0.2),
       roughness: 0.3,
     }),
   );
@@ -479,7 +491,10 @@ totalEmissiveRadiance *= 0.5 + 0.9 * muEdge;`,
       const points = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         const atom = random.pick(atoms);
-        randomDirection(random, p).multiplyScalar(atom.radius).add(atom.at).toArray(points, i * 3);
+        randomDirection(random, p)
+          .multiplyScalar(atom.radius)
+          .add(atom.at)
+          .toArray(points, i * 3);
       }
       return points;
     },
