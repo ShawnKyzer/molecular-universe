@@ -1,6 +1,17 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "categories": { "correctness": "error", "suspicious": "error" },
-  "env": { "browser": true, "node": true, "es2024": true },
-  "ignorePatterns": ["dist", "dist-desktop", "release", "artifacts", "public", "data"]
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["dist", "dist-desktop", "release", "artifacts", "/public", "/data"],
+  "rules": {
+    "no-underscore-dangle": "off",
+    "unicorn/consistent-function-scoping": "off"
+  }
 }

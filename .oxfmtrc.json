@@ -7,8 +7,8 @@
     "dist-desktop",
     "release",
     "artifacts",
-    "public",
-    "data",
+    "/public",
+    "/data",
     "docs",
     "**/*.md",
     "package-lock.json"

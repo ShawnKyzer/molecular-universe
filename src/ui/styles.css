@@ -1,0 +1,539 @@
+@import '@fontsource-variable/inter';
+
+:root {
+  --mu-navy: 3 8 18;
+  --mu-ice: 232 244 255;
+  --mu-cyan: #00e5ff;
+}
+
+.mu-cursor-hidden,
+.mu-cursor-hidden * {
+  cursor: none !important;
+}
+
+/* Overlay */
+
+.mu-overlay,
+.mu-logo,
+.mu-error,
+.mu-panel {
+  position: fixed;
+  color: rgb(var(--mu-ice));
+  font-family: 'Inter Variable', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mu-overlay {
+  left: 56px;
+  bottom: 56px;
+  display: grid;
+  align-items: end;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.mu-card {
+  grid-area: 1 / 1;
+  max-width: min(440px, calc(100vw - 112px));
+  opacity: 0;
+  /* Keeps text readable over a bright subject without a visible box. */
+  text-shadow:
+    0 0 14px rgb(var(--mu-navy) / 0.9),
+    0 1px 3px rgb(var(--mu-navy) / 0.8);
+}
+
+.mu-card h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.mu-card h1::after {
+  content: '';
+  display: block;
+  width: 48px;
+  height: 1px;
+  margin: 14px 0;
+  background: currentcolor;
+}
+
+.mu-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: rgb(var(--mu-ice) / 0.72);
+  white-space: pre-line;
+}
+
+.mu-card .mu-card-fact,
+.mu-card .mu-card-fidelity {
+  margin-top: 10px;
+}
+
+.mu-logo {
+  right: 56px;
+  bottom: 56px;
+  max-width: 200px;
+  max-height: 56px;
+  opacity: 0.85;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.mu-error {
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  padding: 32px;
+  background: rgb(var(--mu-navy));
+  text-align: center;
+}
+
+.mu-error h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.mu-error p {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: rgb(var(--mu-ice) / 0.72);
+}
+
+/* Settings panel */
+
+.mu-panel {
+  --mu-rule: rgb(var(--mu-ice) / 0.1);
+  --mu-soft: rgb(var(--mu-ice) / 0.62);
+  /* Above the overlay, the logo and the error card, which can all be created later. */
+  z-index: 1;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: min(400px, calc(100vw - 32px));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--mu-rule);
+  border-radius: 18px;
+  background: rgb(var(--mu-navy) / 0.74);
+  backdrop-filter: blur(28px) saturate(1.3);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.45);
+  font-size: 14px;
+  line-height: 1.4;
+  outline: none;
+  transition:
+    opacity 0.32s ease,
+    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+
+.mu-panel[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(24px);
+  transition-delay: 0s, 0s, 0.42s;
+}
+
+.mu-panel *,
+.mu-panel *::before,
+.mu-panel *::after {
+  box-sizing: border-box;
+}
+
+.mu-panel [hidden] {
+  display: none;
+}
+
+.mu-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 16px 16px 24px;
+  border-bottom: 1px solid var(--mu-rule);
+}
+
+.mu-panel h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.mu-close {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+
+.mu-close:hover {
+  background: rgb(var(--mu-ice) / 0.08);
+}
+
+.mu-close::before,
+.mu-close::after {
+  content: '';
+  position: absolute;
+  inset: 17.25px 11px;
+  background: currentcolor;
+  transform: rotate(45deg);
+}
+
+.mu-close::after {
+  transform: rotate(-45deg);
+}
+
+.mu-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 24px 24px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--mu-ice) / 0.2) transparent;
+}
+
+.mu-panel-body section {
+  display: grid;
+  gap: 20px;
+  padding: 24px 0 28px;
+}
+
+.mu-panel-body section + section {
+  border-top: 1px solid var(--mu-rule);
+}
+
+.mu-panel h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mu-label {
+  padding: 0;
+  color: rgb(var(--mu-ice) / 0.88);
+}
+
+.mu-hint {
+  font-size: 12.5px;
+  color: var(--mu-soft);
+}
+
+.mu-message {
+  margin: 0;
+  font-size: 12.5px;
+  color: #ffc857;
+}
+
+.mu-message:empty {
+  display: none;
+}
+
+.mu-panel fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mu-panel :is(input, button):focus-visible,
+.mu-segments input:focus-visible + span {
+  outline: 2px solid var(--mu-cyan);
+  outline-offset: 3px;
+}
+
+/* Scene list */
+
+.mu-scenes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 16px;
+}
+
+.mu-scenes legend {
+  margin-bottom: 8px;
+}
+
+.mu-scenes .mu-message {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.mu-scene {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--mu-soft);
+}
+
+.mu-scene:hover,
+.mu-scene:has(:checked) {
+  color: rgb(var(--mu-ice));
+}
+
+.mu-check {
+  flex: none;
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0;
+  border: 1px solid rgb(var(--mu-ice) / 0.4);
+  border-radius: 5px;
+}
+
+.mu-check:checked {
+  border-color: var(--mu-cyan);
+  background: var(--mu-cyan);
+}
+
+.mu-check:checked::before {
+  content: '';
+  width: 8px;
+  height: 4px;
+  border: solid rgb(var(--mu-navy));
+  border-width: 0 0 1.75px 1.75px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+/* Switches */
+
+.mu-switch-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 16px;
+}
+
+.mu-switch-row .mu-hint {
+  grid-column: 1;
+}
+
+.mu-switch {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgb(var(--mu-ice) / 0.18);
+  transition: background 0.2s;
+}
+
+.mu-switch::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--mu-ice));
+  transition:
+    transform 0.2s,
+    background 0.2s;
+}
+
+.mu-switch:checked {
+  background: var(--mu-cyan);
+}
+
+.mu-switch:checked::before {
+  background: rgb(var(--mu-navy));
+  transform: translateX(16px);
+}
+
+/* Sliders */
+
+.mu-slider-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+}
+
+.mu-slider-row:has(:disabled) {
+  opacity: 0.45;
+}
+
+.mu-slider-row output {
+  color: var(--mu-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.mu-slider {
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: linear-gradient(to right, var(--mu-cyan) var(--fill), rgb(var(--mu-ice) / 0.18) var(--fill))
+    center / 100% 2px no-repeat;
+}
+
+.mu-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--mu-ice));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+/* Segmented choices */
+
+.mu-choice legend {
+  margin-bottom: 10px;
+}
+
+.mu-segments {
+  display: flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(var(--mu-ice) / 0.07);
+}
+
+.mu-segments label {
+  position: relative;
+  flex: 1 1 auto;
+}
+
+.mu-segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.mu-segments label > span {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--mu-soft);
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+
+.mu-segments label:hover > span {
+  color: rgb(var(--mu-ice));
+}
+
+.mu-segments input:checked + span {
+  background: rgb(var(--mu-ice) / 0.14);
+  color: rgb(var(--mu-ice));
+}
+
+.mu-segments input:focus-visible + span {
+  outline-offset: 0;
+}
+
+.mu-swatch {
+  display: flex;
+  gap: 5px;
+  padding-top: 4px;
+}
+
+.mu-swatch i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+/* Logo */
+
+.mu-logo-row {
+  display: grid;
+  gap: 4px;
+}
+
+.mu-file {
+  margin-top: 8px;
+  font: inherit;
+  font-size: 13px;
+  color: transparent;
+}
+
+.mu-file::file-selector-button,
+.mu-button {
+  padding: 7px 14px;
+  border: 1px solid rgb(var(--mu-ice) / 0.22);
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: rgb(var(--mu-ice));
+}
+
+.mu-file::file-selector-button:hover,
+.mu-button:hover {
+  border-color: rgb(var(--mu-ice) / 0.45);
+}
+
+.mu-logo-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.mu-logo-preview {
+  max-width: 200px;
+  max-height: 48px;
+}
+
+/* Shortcuts */
+
+.mu-shortcuts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.mu-shortcuts dt,
+.mu-shortcuts dd {
+  margin: 0;
+}
+
+.mu-shortcuts dd {
+  color: var(--mu-soft);
+}
+
+.mu-shortcuts kbd {
+  display: inline-block;
+  min-width: 26px;
+  padding: 3px 7px;
+  border: 1px solid rgb(var(--mu-ice) / 0.22);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mu-panel,
+  .mu-panel * {
+    transition-duration: 0s;
+    transition-delay: 0s;
+  }
+}

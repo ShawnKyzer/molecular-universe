@@ -16,7 +16,7 @@ export class AssetStore {
 }
 
 async function fetchBaked(name: string): Promise<Baked> {
-  const response = await fetch(new URL(`data/${name}.mub`, document.baseURI));
+  const response = await fetch(new URL(`${import.meta.env.BASE_URL}data/${name}.mub`, document.baseURI));
   if (!response.ok) throw new Error(`Could not load ${name}.mub: ${response.status}`);
   return readMub(await response.arrayBuffer());
 }

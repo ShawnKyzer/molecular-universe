@@ -45,6 +45,8 @@ export interface CameraPose {
   focus: number;
   /** Blur strength; 0 is pinhole, 1 is a macro lens. */
   aperture: number;
+  /** How far portrait displays may pull the camera back: 1 for a subject seen from outside, 0 inside a space. */
+  fit: number;
 }
 
 export interface LightPreset {
@@ -82,6 +84,8 @@ export interface SceneUniforms {
 export interface SceneContext {
   rng: Rng;
   quality: QualityTier;
+  /** Length of this showing, one way of the beat; the settings may override the scene's own. */
+  seconds: number;
   /** User particle density, 0.25 to 2. Multiply with `quality.particles`. */
   density: number;
   palette: Palette;
@@ -110,6 +114,8 @@ export interface SceneModule {
   /** Natural length, 30 to 60. */
   seconds: number;
   lighting: LightPreset;
+  /** The camera follows a path of its own, so the camera speed setting may scale its time. */
+  freeCamera?: boolean;
   create(ctx: SceneContext): Promise<LifeScene>;
 }
 

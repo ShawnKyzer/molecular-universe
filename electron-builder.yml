@@ -1,0 +1,28 @@
+appId: com.shawnkyzer.molecularuniverse
+productName: Molecular Universe
+artifactName: molecular-universe_${version}_${arch}.${ext}
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-desktop/**
+  # Vite already bundled the runtime libraries.
+  - '!node_modules/**'
+extraResources:
+  - from: desktop/launch.sh
+    to: launch.sh
+  - from: desktop/idle
+    to: idle
+    filter: ['**/*.js']
+linux:
+  executableName: molecular-universe
+  category: Science
+  icon: desktop/icon.png
+  desktop:
+    entry:
+      # Electron names its X11 windows after the package, not the product.
+      StartupWMClass: molecular-universe
+  maintainer: shawnkyzer <shawnkyzer@gmail.com>
+  target:
+    - target: deb
+      arch: x64
