@@ -145,10 +145,10 @@ function oxidation(): Reaction {
     );
     return [c1, c2, oxygen, hydride, place(330, ch), hydroxyl, ...methyl];
   };
-  const inward = v(0.45, -0.85, -0.25).normalize();
+  const inward = v(0.66, -0.7, -0.25).normalize();
   const outward = inward.clone().negate();
   const normal = X.clone().addScaledVector(outward, -X.dot(outward)).normalize();
-  const across = normal.clone().cross(outward);
+  const across = outward.clone().cross(normal);
   const spoke = (degrees: number) =>
     outward
       .clone()
@@ -253,7 +253,7 @@ function oxidation(): Reaction {
         direction: [0.9, -0.2, -0.2],
         distance: 1.6,
       },
-      { formula: 'H', charge: 1, atoms: [5], direction: [-0.35, 0.85, 0.3], distance: 2.6 },
+      { formula: 'H', charge: 1, atoms: [5], direction: [-0.75, 0.45, 0.4], distance: 2 },
     ],
     before: pack([...alcohol(-1.4, v(-0.3, 0, 0), 70.5, 1.512, 1.431, 1.1, 0.971), ...ring(1.9, 0)]),
     middle: pack([...alcohol(-1.32, v(0, 0, 0), 80, 1.506, 1.32, 1.1, 1.35), ...ring(1.34, 25)]),

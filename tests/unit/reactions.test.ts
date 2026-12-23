@@ -45,7 +45,7 @@ function parse(formula: string): Record<string, number> {
 const byId = (id: string) => REACTIONS.find((r) => r.id === id)!;
 
 describe.each(REACTIONS.map((r) => [r.id, r] as const))('%s', (_, reaction: Reaction) => {
-  const all = reaction.elements.map((_, i) => i);
+  const all = [...reaction.elements.keys()];
 
   it.each(['reactants', 'products'] as const)('maps every atom to exactly one of the %s', (side) => {
     expect(reaction[side].flatMap((f) => f.atoms).toSorted((a, b) => a - b)).toEqual(all);
