@@ -2,7 +2,7 @@
 uniform float uPresence;
 uniform vec3 uGlow;
 varying vec3 vMuPosition;
-#ifdef MU_PRESENCE
+#if defined(MU_PRESENCE) || defined(MU_STAGE)
 float mu_presenceField() {
   vec3 p = vMuPosition;
   return clamp(0.5 + 0.36 * mu_snoise(p * 0.32) + 0.16 * mu_snoise(p * 1.7), 0.0, 1.0);
@@ -10,12 +10,12 @@ float mu_presenceField() {
 #endif
 // Dissolves the surface along object-space noise. The define is on only during transitions.
 void mu_presenceDiscard() {
-  #ifdef MU_PRESENCE
+  #if defined(MU_PRESENCE) || defined(MU_STAGE)
   if (mu_presenceField() > mix(-0.01, 1.07, uPresence)) discard;
   #endif
 }
 void mu_presenceGlow(inout vec3 color) {
-  #ifdef MU_PRESENCE
+  #if defined(MU_PRESENCE) || defined(MU_STAGE)
   float edge = 1.0 - smoothstep(0.0, 0.06, mix(-0.01, 1.07, uPresence) - mu_presenceField());
   color += uGlow * edge * 1.4;
   #endif
