@@ -1,7 +1,16 @@
-import { type Group, HalfFloatType, NeutralToneMapping, Scene, Vector2, WebGLRenderer } from 'three';
+import {
+  type Group,
+  HalfFloatType,
+  NeutralToneMapping,
+  Scene,
+  Vector2,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { CameraPose, LightPreset, Palette, QualityTier } from '../types';
 import { CameraRig } from './camera-rig';
+import { nextTask } from './context';
 import { DepthOfFieldPass } from './effects/depth-of-field';
 import { GradePass } from './effects/grade';
 import { StudioEnvironment } from './environment';
@@ -34,6 +43,8 @@ export class Stage {
   #dof = new DepthOfFieldPass();
   #bloom = new UnrealBloomPass(new Vector2(256, 256), BLOOM_STRENGTH, 0.7, 0.9);
   #grade = new GradePass();
+  /** Stands in for the renderer's internal target while compiling. */
+  #compileTarget = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
   #palette: Palette;
   #tier: QualityTier;
   #scale = 1;
@@ -105,7 +116,19 @@ export class Stage {
   async compile(root: Group): Promise<void> {
     for (const enabled of [false, true]) {
       setPresenceEnabled(root, enabled);
-      await this.renderer.compileAsync(root, this.camera, this.scene);
+      // Scenes are drawn into a linear target ahead of the effects. Without one bound, three would prepare
+      // tone-mapped sRGB programs that are never used, and compile the real ones in the first frame.
+      this.renderer.setRenderTarget(this.#compileTarget);
+      const compiled = this.renderer.compileAsync(root, this.camera, this.scene);
+      this.renderer.setRenderTarget(null);
+      await compiled;
+    }
+    // three checks a program and reads its uniforms on first use, a few milliseconds each. Left to the first
+    // frame of a scene, all of them together would stall it. Read live: other scenes may free programs meanwhile.
+    const programs = this.renderer.info.programs!;
+    for (let i = 0; i < programs.length; i++) {
+      programs[i]!.getUniforms();
+      await nextTask();
     }
   }
 
@@ -132,6 +155,7 @@ export class Stage {
     this.#dof.dispose();
     this.#bloom.dispose();
     this.#grade.dispose();
+    this.#compileTarget.dispose();
     this.renderer.dispose();
   }
 }

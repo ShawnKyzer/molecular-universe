@@ -39,7 +39,7 @@ export function createSceneContext(options: {
 }
 
 /** Lets the browser draw. A message is not throttled like a timer. */
-function nextTask(): Promise<void> {
+export function nextTask(): Promise<void> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     channel.port1.addEventListener('message', () => {
