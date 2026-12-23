@@ -10,13 +10,18 @@ export interface FieldOptions {
   field(x: number, y: number, z: number): number;
   /** How much faster than a true distance the field may change; blocks are skipped with this margin. */
   slack?: number;
+  /** Cells per side of a skipped block, a power of two; 4 suits slender shapes in a small grid. */
+  block?: number;
   /** Reach of the baked occlusion in world units. */
   occlusion?: number;
   /** Writes blend (0 to 1) and glow (0 to 1) of a surface point. */
   paint?(x: number, y: number, z: number, out: [number, number]): void;
 }
 
-const BLOCK = 8;
+/** Math.hypot guards against overflow and costs ten times as much. */
+export function length(x: number, y: number, z = 0): number {
+  return Math.sqrt(x * x + y * y + z * z);
+}
 
 /** Smooth union: the seam between two shapes becomes a fillet of size `k`. */
 export function smin(a: number, b: number, k: number): number {
@@ -36,6 +41,7 @@ export function smax(a: number, b: number, k: number): number {
 export async function meshField(ctx: SceneContext, options: FieldOptions): Promise<BufferGeometry> {
   const { min, max, cell, field, paint } = options;
   const slack = options.slack ?? 1.5;
+  const block = options.block ?? 8;
   const reach = options.occlusion ?? cell * 8;
   const nx = Math.ceil((max.x - min.x) / cell) + 1;
   const ny = Math.ceil((max.y - min.y) / cell) + 1;
@@ -45,20 +51,20 @@ export async function meshField(ctx: SceneContext, options: FieldOptions): Promi
   const grid = new Float32Array(slice * nz);
 
   // One cell of extra margin: no cell that holds surface may touch a skipped block.
-  const far = (BLOCK / 2 + 1) * cell * Math.sqrt(3) * slack;
-  for (let bz = 0; bz < nz; bz += BLOCK) {
-    for (let by = 0; by < ny; by += BLOCK) {
-      for (let bx = 0; bx < nx; bx += BLOCK) {
-        const half = (BLOCK / 2) * cell;
-        const middle = field(
-          min.x + bx * cell + half,
-          min.y + by * cell + half,
-          min.z + bz * cell + half,
-        );
+  const bnx = Math.ceil(nx / block);
+  const bny = Math.ceil(ny / block);
+  const skipped = new Uint8Array(bnx * bny * Math.ceil(nz / block));
+  const far = (block / 2 + 1) * cell * Math.sqrt(3) * slack;
+  for (let bz = 0; bz < nz; bz += block) {
+    for (let by = 0; by < ny; by += block) {
+      for (let bx = 0; bx < nx; bx += block) {
+        const half = (block / 2) * cell;
+        const middle = field(min.x + bx * cell + half, min.y + by * cell + half, min.z + bz * cell + half);
         const empty = Math.abs(middle) > far;
-        const ex = Math.min(nx, bx + BLOCK);
-        const ey = Math.min(ny, by + BLOCK);
-        const ez = Math.min(nz, bz + BLOCK);
+        if (empty) skipped[((bz / block) * bny + by / block) * bnx + bx / block] = 1;
+        const ex = Math.min(nx, bx + block);
+        const ey = Math.min(ny, by + block);
+        const ez = Math.min(nz, bz + block);
         for (let z = bz; z < ez; z++) {
           for (let y = by; y < ey; y++) {
             const at = z * slice + y * row;
@@ -83,7 +89,12 @@ export async function meshField(ctx: SceneContext, options: FieldOptions): Promi
   const look: [number, number] = [0, 0];
   for (let z = 0; z < nz - 1; z++) {
     for (let y = 0; y < ny - 1; y++) {
+      const blocks = (((z / block) | 0) * bny + ((y / block) | 0)) * bnx;
       for (let x = 0; x < nx - 1; x++) {
+        if (skipped[blocks + ((x / block) | 0)] === 1) {
+          x |= block - 1;
+          continue;
+        }
         const at = z * slice + y * row + x;
         let inside = 0;
         for (let c = 0; c < 8; c++) {
@@ -120,7 +131,7 @@ export async function meshField(ctx: SceneContext, options: FieldOptions): Promi
         let px = min.x + (x + sx / crossings) * cell;
         let py = min.y + (y + sy / crossings) * cell;
         let pz = min.z + (z + sz / crossings) * cell;
-        const steep = Math.hypot(gx, gy, gz) || 1;
+        const steep = length(gx, gy, gz) || 1;
         const slope = steep / (4 * cell);
         gx /= steep;
         gy /= steep;
@@ -139,7 +150,7 @@ export async function meshField(ctx: SceneContext, options: FieldOptions): Promi
         const tx = f0 - f1 - f2 + f3;
         const ty = -f0 - f1 + f2 + f3;
         const tz = -f0 + f1 - f2 + f3;
-        const size = Math.hypot(tx, ty, tz);
+        const size = length(tx, ty, tz);
         if (size > 1e-9) {
           gx = tx / size;
           gy = ty / size;

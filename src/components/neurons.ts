@@ -106,13 +106,18 @@ export async function growNeurons(ctx: SceneContext, options: NeuronOptions): Pr
     uWaveLevel: { value: 0 },
     uFiring: { value: 1 },
   };
-  const [a, b, c] = options.colors ?? [palette.protein, palette.genetic, palette.bond];
+  const [a, b, c] = options.colors ?? [
+    palette.protein,
+    palette.genetic.clone().lerp(palette.text, 0.1),
+    // Pure cyan sinks to a muddy green in the navy distance.
+    palette.bond.clone().lerp(palette.protein, 0.3),
+  ];
   const all: Uniforms = {
     ...uniforms,
     uColorA: { value: a },
     uColorB: { value: b },
     uColorC: { value: c },
-    uPulse: { value: options.pulse ?? palette.bond.clone().lerp(palette.text, 0.25) },
+    uPulse: { value: options.pulse ?? palette.bond.clone().lerp(palette.text, 0.18) },
     uSynapse: { value: options.synapse ?? palette.reaction },
     uSeed: { value: rng.range(0, 90) },
     uBright: { value: options.brightness ?? 1 },
@@ -181,7 +186,7 @@ export async function growNeurons(ctx: SceneContext, options: NeuronOptions): Pr
     // The axon leaves from the base of the pyramid, between the basal dendrites.
     const start = axonDirection(rng, tree, site);
     axonStarts.push(start);
-    add(await somaGeometry(ctx, tree, site, start, soma, cell, near ? 0.105 : 0.3), somaMaterial);
+    add(await somaGeometry(ctx, tree, site, start, soma, cell, near ? 0.125 : 0.3), somaMaterial);
     await ctx.yield();
   }
 
@@ -232,7 +237,8 @@ export async function growNeurons(ctx: SceneContext, options: NeuronOptions): Pr
       let at = 0;
       for (const [i, mesh] of solids.entries()) {
         const { array, count } = mesh.geometry.getAttribute('position');
-        const share = i === solids.length - 1 ? n - at : Math.min(n - at, Math.round((n * weights[i]!) / total));
+        const share =
+          i === solids.length - 1 ? n - at : Math.min(n - at, Math.round((n * weights[i]!) / total));
         for (let k = 0; k < share; k++, at++) {
           const v = random.int(count) * 3;
           out[at * 3] = array[v]!;
@@ -249,12 +255,23 @@ export async function growNeurons(ctx: SceneContext, options: NeuronOptions): Pr
 export function scatterSites(
   rng: Rng,
   count: number,
-  options: { inner?: number; outer: number; height?: number; gap: number; tilt?: number; avoid?: readonly Sphere[] },
+  options: {
+    inner?: number;
+    outer: number;
+    height?: number;
+    gap: number;
+    tilt?: number;
+    avoid?: readonly Sphere[];
+  },
 ): NeuronSite[] {
   const { inner = 0, outer, height = outer, gap, tilt = 0.5, avoid = [] } = options;
   const sites: NeuronSite[] = [];
   for (let tries = 0; sites.length < count && tries < count * 60; tries++) {
-    const position = new Vector3(rng.range(-outer, outer), rng.range(-height, height), rng.range(-outer, outer));
+    const position = new Vector3(
+      rng.range(-outer, outer),
+      rng.range(-height, height),
+      rng.range(-outer, outer),
+    );
     const flat = Math.hypot(position.x, position.z);
     if (flat > outer || flat < inner) continue;
     // The gap relaxes, so the count is always reached in time.
@@ -432,8 +449,10 @@ function grow(
       }
     }
   };
-  // The soma itself never sprouts: the stems are its only dendrites.
-  for (let i = 1; i < tree.parent.length; i++) visit(i);
+  // Stems sprout only at their ends or well away from the soma, which keeps the cell body clean.
+  for (let i = 1; i < tree.parent.length; i++) {
+    if (tree.along[i]! > soma * 3 || tree.children[i]!.length === 0) visit(i);
+  }
   const pull = new Map<number, [number, number, number]>();
   for (let round = 0; round < 80; round++) {
     pull.clear();
@@ -457,6 +476,9 @@ function grow(
         tree.p[node * 3 + 2]! - tree.p[back * 3 + 2]!,
       ).normalize();
       d.addScaledVector(q, kids.length === 0 ? 0.9 : 0.25);
+      // And a branch leads away from its soma, or it would curl up.
+      point(tree, node, q).sub(o).normalize();
+      d.addScaledVector(q, 0.45);
       d.x += rng.range(-0.3, 0.3);
       d.y += rng.range(-0.3, 0.3);
       d.z += rng.range(-0.3, 0.3);
@@ -517,8 +539,7 @@ function smooth(tree: Tree, from: number): void {
       for (let k = 0; k < 3; k++) {
         let ahead = 0;
         for (const kid of kids) ahead += tree.p[kid * 3 + k]!;
-        next[i * 3 + k] =
-          tree.p[i * 3 + k]! * 0.4 + (tree.p[parent * 3 + k]! + ahead / kids.length) * 0.3;
+        next[i * 3 + k] = tree.p[i * 3 + k]! * 0.4 + (tree.p[parent * 3 + k]! + ahead / kids.length) * 0.3;
       }
     }
     for (let i = 0; i < next.length; i++) tree.p[i] = next[i]!;
@@ -665,7 +686,11 @@ function createProcess(points: readonly Vector3[], radii: readonly number[]): Pr
 
 /** Distance to the skin of a process, or `limit` when it is certainly farther. */
 function processDistance(process: Process, x: number, y: number, z: number, limit: number): number {
-  if (Math.hypot(x - process.x, y - process.y, z - process.z) - process.reach > limit) return limit;
+  const cx = x - process.x;
+  const cy = y - process.y;
+  const cz = z - process.z;
+  const away = limit + process.reach;
+  if (away < 0 || cx * cx + cy * cy + cz * cz > away * away) return limit;
   const { limbs } = process;
   let best = limit;
   for (let i = 0; i < limbs.length; i += 9) {
@@ -676,8 +701,11 @@ function processDistance(process: Process, x: number, y: number, z: number, limi
     const ay = limbs[i + 4]!;
     const az = limbs[i + 5]!;
     const t = Math.min(1, Math.max(0, (px * ax + py * ay + pz * az) * limbs[i + 6]!));
-    const d = Math.sqrt((px - ax * t) ** 2 + (py - ay * t) ** 2 + (pz - az * t) ** 2);
-    best = Math.min(best, d - limbs[i + 7]! - limbs[i + 8]! * t);
+    const dx = px - ax * t;
+    const dy = py - ay * t;
+    const dz = pz - az * t;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) - limbs[i + 7]! - limbs[i + 8]! * t;
+    if (d < best) best = d;
   }
   return best;
 }
@@ -730,6 +758,7 @@ async function somaGeometry(
     max: box.max,
     cell: resolution * soma,
     slack: 1.05,
+    block: 4,
     occlusion: soma * 0.8,
     field(x, y, z) {
       let f = processDistance(body, x, y, z, 1e3);
@@ -778,7 +807,7 @@ function axonPaths(context: AxonContext): TubePath[] {
   const paths: TubePath[] = [];
   const o = site.position;
   const lead = o.clone().addScaledVector(start, soma * 1.7);
-  const target = findTarget(context, lead, extent * 0.9, extent * 2.4);
+  const target = findTarget(context, lead, start, extent * 0.9, extent * 2.4);
   if (!target) return paths;
   const trunk = [o.x, o.y, o.z, lead.x, lead.y, lead.z];
   route(context, trunk, start.clone(), target.approach);
@@ -786,17 +815,21 @@ function axonPaths(context: AxonContext): TubePath[] {
   const length = arcLengths(trunk);
   const total = length.at(-1)!;
   const sheathed = near && rng.next() < 0.6;
-  paths.push({ ...axonTube(trunk, length, { rng, near, radius: 0.085, sheathed }), distance: 0, branch: cell });
+  paths.push({
+    ...axonTube(trunk, length, { rng, near, radius: 0.085, sheathed }),
+    distance: 0,
+    branch: cell,
+  });
   context.made.push({ position: target.contact, distance: total, cell });
 
   for (let i = 1; i < synapses; i++) {
     const at = Math.max(3, Math.floor((trunk.length / 3 - 6) * rng.range(0.12, 0.8)));
     const from = new Vector3().fromArray(trunk, at * 3);
-    const branch = findTarget(context, from, extent * 0.25, extent * 0.9);
-    if (!branch) continue;
     // Shares two points with the trunk, so it leaves along it.
     const side = trunk.slice((at - 1) * 3, (at + 1) * 3);
     const dir = new Vector3(side[3]! - side[0]!, side[4]! - side[1]!, side[5]! - side[2]!).normalize();
+    const branch = findTarget(context, from, dir, extent * 0.25, extent * 0.9);
+    if (!branch) continue;
     dir.lerp(branch.approach.clone().sub(from).normalize(), 0.45).normalize();
     route(context, side, dir, branch.approach);
     side.push(...branch.end);
@@ -819,7 +852,13 @@ interface Target {
 }
 
 /** A dendrite of another cell at a suitable distance, and the way to come in on it from the side. */
-function findTarget(context: AxonContext, from: Vector3, least: number, most: number): Target | null {
+function findTarget(
+  context: AxonContext,
+  from: Vector3,
+  heading: Vector3,
+  least: number,
+  most: number,
+): Target | null {
   const { rng, cell, trees, soma, avoid } = context;
   const p = new Vector3();
   const tangent = new Vector3();
@@ -834,7 +873,9 @@ function findTarget(context: AxonContext, from: Vector3, least: number, most: nu
     if (tree.along[at]! < soma * 2.6 || tree.children[at]!.length !== 1) continue;
     point(tree, at, p);
     const distance = p.distanceTo(from);
-    const miss = Math.max(0, least - distance) * 2 + Math.max(0, distance - most) + rng.next() * 3;
+    // An axon that had to turn back would loop.
+    const turn = 7 * (1 - side.subVectors(p, from).dot(heading) / Math.max(distance, 1e-3));
+    const miss = Math.max(0, least - distance) * 2 + Math.max(0, distance - most) + rng.next() * 3 + turn;
     if (miss >= score) continue;
     point(tree, tree.children[at]![0]!, tangent).sub(p).normalize();
     side.subVectors(from, p);
@@ -847,7 +888,12 @@ function findTarget(context: AxonContext, from: Vector3, least: number, most: nu
     score = miss;
     best = {
       approach,
-      end: [0.8, 0.07].flatMap((away) => p.clone().addScaledVector(side, r + away).toArray()),
+      end: [0.8, 0.07].flatMap((away) =>
+        p
+          .clone()
+          .addScaledVector(side, r + away)
+          .toArray(),
+      ),
       contact: p.clone().addScaledVector(side, r + 0.05),
     };
   }
@@ -870,7 +916,7 @@ function route(context: AxonContext, points: number[], dir: Vector3, goal: Vecto
     if (left < step * 1.4) break;
     const s = i * step;
     const progress = Math.min(1, s / plan);
-    const wander = 0.85 * Math.min(1, left / 7) * (1 - 0.6 * progress);
+    const wander = 0.6 * Math.min(1, left / 7) * (1 - 0.6 * progress);
     pull.multiplyScalar((0.35 + 1.3 * progress ** 2 + Math.max(0, 1 - left / 8)) / left);
     pull.x += wander * Math.sin(s * rate + phase[0]);
     pull.y += wander * Math.sin(s * rate * 0.83 + phase[1]);
@@ -896,7 +942,11 @@ function arcLengths(points: readonly number[]): number[] {
   for (let i = 3; i < points.length; i += 3) {
     out.push(
       out.at(-1)! +
-        Math.hypot(points[i]! - points[i - 3]!, points[i + 1]! - points[i - 2]!, points[i + 2]! - points[i - 1]!),
+        Math.hypot(
+          points[i]! - points[i - 3]!,
+          points[i + 1]! - points[i - 2]!,
+          points[i + 2]! - points[i - 1]!,
+        ),
     );
   }
   return out;
@@ -983,7 +1033,7 @@ function spineGeometry(
   for (let i = 0; i < count; i++) {
     const at = 1 + rng.int(tree.parent.length - 1);
     const back = tree.parent[at]!;
-    if (back === 0 || tree.along[at]! < 5.2) continue;
+    if (back === 0 || tree.along[at]! < 5.2 || tree.children[at]!.length === 0) continue;
     const t = rng.next();
     point(tree, back, p).lerp(point(tree, at, q), t);
     const tangent = q.sub(point(tree, back, new Vector3())).normalize();
@@ -1050,7 +1100,7 @@ void main() {
   float pixels = 2.2 * projectionMatrix[1][1] * uResolution.y * 0.5 / max(depth, 0.1);
   gl_PointSize = clamp(pixels, 2.0, 400.0);
   float fog = exp(-uFogDensity * depth * uFogDensity * depth);
-  vColor = uSynapse * uSynapse * glow * 0.75 * fog * smoothstep(2.0, 6.0, depth) * uPresence;
+  vColor = uSynapse * glow * 0.6 * fog * smoothstep(2.0, 6.0, depth) * uPresence;
 }`,
       fragmentShader: /* glsl */ `
 varying vec3 vColor;
@@ -1095,7 +1145,7 @@ vec2 mu_front(float s, float cell) {
 }
 float mu_impulse(float s, float cell) {
   vec2 f = mu_front(s, cell);
-  return f.y * smoothstep(0.0, 1.3, f.x) * exp(-f.x / 4.2);
+  return f.y * smoothstep(0.0, 1.3, f.x) * exp(-f.x / 3.0);
 }
 float mu_arrival(float s, float cell) {
   vec2 f = mu_front(s, cell);
@@ -1171,7 +1221,7 @@ void main() {
   vEnd = vec2(aEnd, aEnd - aDistance);
   #endif
   #ifdef SOMA
-  vCenter = mu_sway(aCenter);
+  vCenter = (modelMatrix * vec4(mu_sway(aCenter), 1.0)).xyz;
   vOpen = aPaint.x;
   #endif
   p = mu_sway(p);
@@ -1181,7 +1231,7 @@ void main() {
   vCell = aBranch;
   vec3 h = mu_hash31(aBranch * 2.71 + uSeed * 3.3);
   // Mostly blue, leaning to violet or to cyan from cell to cell.
-  vTint = mix(uColorA, mix(uColorB, uColorC, step(0.5, h.x)), 0.1 + 0.75 * h.y);
+  vTint = mix(uColorA, mix(uColorB, uColorC, step(0.5, h.x)), 0.08 + 0.84 * h.y);
   vEdge = mix(uColorC, uColorB, 0.75 * smoothstep(0.35, 0.8, h.z));
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
@@ -1198,6 +1248,7 @@ uniform float uNucleus;
 #ifdef TUBE
 varying vec2 vEnd;
 #endif
+uniform mat4 modelMatrix;
 #ifdef SOMA
 varying vec3 vCenter;
 #endif
@@ -1231,25 +1282,36 @@ void main() {
   #endif
   float ndv = clamp(dot(n, v), 0.0, 1.0);
   float rim = pow(1.0 - ndv, 2.4);
-  float line = pow(1.0 - ndv, 6.0);
+  float line = pow(1.0 - ndv, 5.0);
 
   // Soft matter: light wraps, enters from behind and leaves where the cell is thin.
-  vec3 lit = mu_wrapLight(n, 0.65);
+  vec3 lit = mu_wrapLight(n, 0.4);
   vec3 through = uRimColor * pow(clamp(dot(-v, uRimDir) * 0.5 + 0.5, 0.0, 1.0), 2.0) + uFillColor * 0.35;
   float thin = exp(-ndv * vWidth * 2.2);
+  #if defined(SOMA) && defined(FINE)
+  // Granules and vesicles at two depths under the skin; they shift against it as the camera moves.
+  vec3 into = normalize(refract(-v, smoothNormal, 0.75)) * mat3(modelMatrix);
+  float g1 = mu_snoise((vMuPosition + into * 0.22) * 5.2);
+  float g2 = mu_snoise((vMuPosition + into * 0.55) * 3.4 + 7.0);
+  float granules = (0.85 * smoothstep(0.3, 0.85, g1) + 0.6 * smoothstep(0.25, 0.9, g2)) * fine * ndv;
+  #else
+  float granules = 0.0;
+  #endif
+
   // Dark and saturated where one looks through much matter, light at the edges.
   vec3 deep = mix(vTint * vTint, vTint, 0.3) * 0.62;
-  vec3 color = mix(deep, vTint, 0.12 + 0.88 * rim) * lit * (0.4 + 0.12 * grain);
-  color += vTint * through * (0.03 + 0.15 * thin) * (1.0 + 0.4 * grain);
-  color += vEdge * (rim * 0.5 + line * 0.8) * (0.25 + 0.9 * lit);
+  vec3 color = mix(deep, vTint, 0.12 + 0.88 * rim) * (lit * 0.24 + mu_wrapLight(n, 0.0) * 0.3) * (1.0 + 0.35 * grain);
+  color += vTint * through * (0.02 + 0.13 * thin) * (1.0 + 0.4 * grain);
+  color += mix(vTint, vEdge, 0.6) * granules * (0.05 + 0.16 * lit);
+  color += vEdge * (rim * 0.55 + line * 0.9) * (0.2 + 1.05 * lit);
   color += mix(vEdge, vec3(1.0), 0.3) * mu_specular(n, v, 38.0) * 0.1;
   color *= 0.35 + 0.65 * vOpen;
-  color += mu_studio(reflect(-v, n)) * (0.015 + 0.3 * line) * uEnv;
+  color += mu_studio(reflect(-v, smoothNormal)) * 0.25 * line * uEnv;
 
   float pulse = mu_impulse(vDistance, vCell);
-  float wave = mu_wave(vWorld);
+  float wave = mu_wave(vMuPosition);
   // The charge sits inside the process, so it is brightest where one looks into the middle.
-  float core = 0.3 + 0.7 * ndv * ndv;
+  float core = 0.16 + 0.84 * ndv * ndv * ndv;
   float narrow = 1.0 / (1.0 + vWidth * 3.2);
 
   #ifdef SOMA
@@ -1260,11 +1322,11 @@ void main() {
   float miss = length(q - ray * at) / uNucleus;
   float body = 1.0 - smoothstep(0.2, 1.2, miss);
   float shell = smoothstep(0.55, 0.95, miss) * (1.0 - smoothstep(0.95, 1.2, miss));
-  vec3 spot = vCenter + uNucleus * vec3(0.24, 0.12, -0.2) - vWorld;
+  vec3 spot = vCenter + mat3(modelMatrix) * (uNucleus * vec3(0.24, 0.12, -0.2)) - vWorld;
   float nucleolus = 1.0 - smoothstep(0.08, 0.42, length(spot - ray * dot(spot, ray)) / uNucleus);
   float charge = mu_impulse(0.0, vCell);
   vec3 inner = mix(vEdge, uPulse, 0.35);
-  color += inner * (body * 0.1 + shell * 0.05 + nucleolus * 0.2) * (1.0 + 0.3 * grain) * (1.0 + 2.2 * charge + 1.6 * wave) * (0.4 + 0.6 * ndv);
+  color += inner * (body * 0.1 + shell * 0.05 + nucleolus * 0.2) * (1.0 + 0.3 * grain) * (1.0 + 2.2 * charge + 2.4 * wave) * (0.4 + 0.6 * ndv);
   color += inner * charge * 0.16 * core;
   pulse *= 0.4;
   #endif
@@ -1272,19 +1334,19 @@ void main() {
   #ifdef TUBE
   // The terminal warms up as it releases its transmitter.
   float release = mu_arrival(vEnd.x, vCell) * exp(-vEnd.y * vEnd.y * 3.0) * step(0.0, vDistance);
-  color = mix(color, uSynapse * uSynapse * (0.3 + 0.9 * core), clamp(release * 1.1, 0.0, 1.0));
+  color = mix(color, uSynapse * (0.22 + 0.95 * core), clamp(release * 1.1, 0.0, 1.0));
   float cooled = 1.0 - clamp(release, 0.0, 1.0);
   #endif
 
   // Terminals and thin axons carry the light, thick dendrites only glow with it.
   float outward = smoothstep(-2.0, 2.0, vDistance);
-  float strength = mix(1.35, 3.2, outward) * narrow;
+  float strength = mix(2.0, 3.4, outward) * (0.35 + 0.65 * smoothstep(5.0, 11.0, depth)) * narrow;
   color += mix(uPulse, vEdge, 0.25 * (1.0 - outward)) * pulse * core * strength
   #ifdef TUBE
     * cooled
   #endif
     ;
-  color += mix(vEdge, uPulse, 0.4) * wave * (0.16 + 0.55 * core * narrow);
+  color += mix(vEdge, uPulse, 0.4) * wave * (0.035 + 0.6 * core * narrow * narrow + 0.45 * rim + 0.5 * granules);
 
   color *= uBright * vThin;
   color = mu_applyFog(color, depth);
