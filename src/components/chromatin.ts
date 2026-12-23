@@ -34,6 +34,10 @@ const WRAPPED = 147;
 const PATH_WIDTH = 256;
 /** Pairs drawn with atoms, around the point of the helix that is nearest to the lens. */
 const WINDOW = 74;
+/** Ångström from the lens at which the last atom has given way to the smooth model. */
+const DETAIL_END = 116;
+/** World units after which the fog hides everything. */
+const VISIBLE = 230;
 const SEGMENTS = 3;
 const SIDES = 14;
 const FORK_SOFTNESS = 2.4;
@@ -91,6 +95,8 @@ export class Chromatin {
   #cores: Fibre['cores'];
   #atoms: Instances;
   #rods: Instances;
+  #slabs: Instances;
+  #tubes: BufferGeometry;
   #sleeve: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   #histones: Instances;
   #anchor: Vector3;
@@ -128,12 +134,13 @@ export class Chromatin {
       uFork: { value: new Vector4(0, 7, 0, 0) },
       uEye: { value: new Vector3() },
       uFirst: { value: 0 },
+      uSlabFirst: { value: 0 },
       uAnchor: { value: anchor },
       uBases: { value: options.baseColors.map((c) => c.clone()) },
       uIce: { value: palette.text.clone().lerp(palette.bond, 0.42) },
       uBond: { value: palette.bond.clone() },
-      uCore: { value: palette.protein.clone().multiplyScalar(0.6) },
-      uCoreAccent: { value: palette.protein.clone().lerp(palette.genetic, 0.5).multiplyScalar(0.5) },
+      uCore: { value: palette.protein.clone().multiplyScalar(0.42) },
+      uCoreAccent: { value: palette.protein.clone().lerp(palette.genetic, 0.6).multiplyScalar(0.36) },
     } satisfies Uniforms;
     const frame = frameChunk(data.histones.meta.extent as number, this.rise, this.twist);
     const add = (geometry: BufferGeometry, material: MeshPhysicalMaterial, patch: MaterialPatch) => {
@@ -155,20 +162,24 @@ export class Chromatin {
     copyAttributes(parts.tubes, sleeve);
     this.#sleeve = add(
       sleeve,
-      new MeshPhysicalMaterial({ roughness: 0.2, clearcoat: 0.5, transparent: true }),
+      new MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 0.4, transparent: true }),
       SLEEVE,
     );
     this.#sleeve.castShadow = this.#sleeve.receiveShadow = false;
     this.#sleeve.renderOrder = 5;
 
+    this.#tubes = parts.tubes;
     const box = track.add(new InstancedBufferGeometry());
     copyGeometry(roundedSlab(), box);
     box.instanceCount = fibre.pairs * 2;
     // No clear coat: a stack of flat plates would flash like mirrors.
-    add(box, new MeshPhysicalMaterial({ roughness: 0.55 }), SLAB);
+    this.#slabs = add(box, new MeshPhysicalMaterial({ roughness: 0.55 }), SLAB) as Instances;
+
+    // Lost in the shadow of the strands.
+    this.#slabs.castShadow = false;
 
     const ball = track.add(new InstancedBufferGeometry());
-    const sphere = new IcosahedronGeometry(1, 4);
+    const sphere = new IcosahedronGeometry(1, 3);
     sphere.deleteAttribute('uv');
     copyGeometry(mergeVertices(sphere), ball);
     ball.instanceCount = WINDOW * ATOMS;
@@ -213,8 +224,18 @@ export class Chromatin {
     u.uEye.value.copy(state.eye);
     this.#local.copy(state.eye).applyMatrix4(this.#inverse.copy(this.root.matrixWorld).invert());
     u.uFirst.value = Math.round(this.#local.y / this.rise + u.uMid.value) - (WINDOW >> 1);
-    this.#atoms.visible = this.#rods.visible = this.#sleeve.visible = state.wrap < 0.02;
+    this.#atoms.visible =
+      this.#rods.visible =
+      this.#sleeve.visible =
+        state.wrap < 0.02 && Math.hypot(this.#local.x, this.#local.z) < DETAIL_END;
+    // Of the straight helix only the stretch this side of the fog is drawn; the wound fibre is all in view.
+    const reach = state.wrap > 0 ? this.pairs : Math.ceil(VISIBLE / this.root.scale.x / this.rise);
+    const first = Math.max(0, Math.round(state.focus) - reach);
+    const count = Math.min(this.pairs, Math.round(state.focus) + reach) - first;
     const ring = SIDES * 2 * 6 * SEGMENTS;
+    u.uSlabFirst.value = first;
+    this.#slabs.geometry.instanceCount = count * 2;
+    this.#tubes.setDrawRange(first * ring, count * ring);
     this.#sleeve.geometry.setDrawRange(Math.max(0, u.uFirst.value) * ring, WINDOW * ring);
     this.#histones.visible = state.wrap > 0.2;
   }
@@ -230,6 +251,7 @@ export class Chromatin {
 
   /** World points on the strands and cores between two pairs, in the state last set. */
   surfacePoints(n: number, rng: Rng, first: number, last: number): Float32Array {
+    this.root.updateWorldMatrix(true, false);
     const out = new Float32Array(n * 3);
     const p = new Vector3();
     const c = new Vector3();
@@ -535,7 +557,7 @@ function strandGeometry(pairs: number, sides: number): BufferGeometry {
 
 /** Unit box with soft edges: x and y centred, z from 0 to 1. */
 function roundedSlab(): BufferGeometry {
-  const geometry = new BoxGeometry(1, 1, 1, 4, 4, 4);
+  const geometry = new BoxGeometry(1, 1, 1, 3, 2, 3);
   geometry.deleteAttribute('uv');
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
@@ -609,6 +631,7 @@ uniform float uFocus;
 uniform vec4 uFork;
 uniform vec3 uEye;
 uniform float uFirst;
+uniform float uSlabFirst;
 uniform vec3 uAnchor;
 uniform vec3 uBases[4];
 uniform vec3 uIce;
@@ -670,7 +693,7 @@ vec3 mu_part(vec3 q, float i, float side) {
 // 1 where atoms are drawn, 0 where the smooth model stands in for them.
 float mu_near(vec3 c) {
   float d = distance((modelMatrix * vec4(c, 1.0)).xyz, uEye) / length(modelMatrix[0].xyz);
-  return 1.0 - smoothstep(84.0, 116.0, d);
+  return 1.0 - smoothstep(84.0, ${DETAIL_END.toFixed(1)}, d);
 }
 vec3 mu_strand(float i, float side) {
   vec3 c;
@@ -708,7 +731,7 @@ float angle = p.z;
 n = out1 * cos(angle) + out2 * sin(angle);
 float near = mu_near(c);
 p = at + n * ${radius};
-vTint = uIce;
+vTint = uIce * (1.0 + 0.5 * uWrap);
 vHeat = near;`;
 
 const TUBE: MaterialPatch = {
@@ -725,13 +748,16 @@ const SLEEVE: MaterialPatch = {
   ...TINT,
   key: 'chromatin-sleeve',
   vertexPars: '',
-  deform: tubeDeform('mix(1.7, 3.1, near)'),
+  deform: tubeDeform('mix(1.7, 2.7, near)'),
   fragmentColor: 'diffuseColor.rgb = vTint * 0.12;',
   fragmentEmissive: `${EDGE}
 float muShell = pow(1.0 - muNdv, 1.8);
 totalEmissiveRadiance += vTint * 0.42 * muShell;`,
-  fragmentEnd:
-    'gl_FragColor.a = clamp(0.05 + 0.75 * muShell + dot(gl_FragColor.rgb, vec3(0.2)), 0.0, 1.0) * smoothstep(0.0, 0.5, vHeat);',
+  fragmentEnd: `
+// Highlights on glass this close to the lens would flare across the frame.
+float muPeak = max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));
+gl_FragColor.rgb /= 1.0 + max(muPeak - 0.35, 0.0) * 1.1;
+gl_FragColor.a = clamp(0.05 + 0.6 * muShell + min(muPeak, 0.8), 0.0, 1.0) * smoothstep(0.0, 0.5, vHeat);`,
 };
 
 const SLAB: MaterialPatch = {
@@ -739,7 +765,7 @@ const SLAB: MaterialPatch = {
   key: 'chromatin-slab',
   vertexPars: '',
   deform: `
-float i = float(gl_InstanceID / 2);
+float i = uSlabFirst + float(gl_InstanceID / 2);
 int strand = gl_InstanceID % 2;
 float side = float(strand) * 2.0 - 1.0;
 int type = mu_type(i);
@@ -835,7 +861,7 @@ vec3 w = cross(u, axis);
 float hydrogen = step(0.5, rod.w);
 float o = mu_open(i) * min(uFork.z / 3.0, 1.0);
 float near = mu_near(mix(a, b, 0.5)) * step(0.0, i) * step(i, uPairs - 2.0) * step(-0.5, rod.w);
-float r = mix(0.26, 0.085 * (1.0 - smoothstep(0.1, 0.4, o)), hydrogen) * near;
+float r = mix(0.26, 0.085 * (1.0 - smoothstep(0.03, 0.2, o)), hydrogen) * near;
 n = u * p.x + w * p.z;
 float y = p.y + 0.5;
 p = a + axis * y * len + n * r;
@@ -881,6 +907,6 @@ uniform vec3 uCoreAccent;`,
 diffuseColor.rgb = mix(uCore, uCoreAccent, vTone);
 diffuseColor.rgb *= mix(diffuseColor.rgb * 0.35 + 0.02, vec3(1.0), vAo * vAo);`,
   fragmentEmissive: `${EDGE}
-totalEmissiveRadiance += diffuseColor.rgb * (0.06 + 0.9 * muRim * vAo);`,
+totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.8 * muRim * vAo);`,
   fragmentEnd: 'gl_FragColor.rgb *= mix(0.55, 1.0, vAo);',
 };

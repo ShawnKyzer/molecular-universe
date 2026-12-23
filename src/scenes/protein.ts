@@ -108,13 +108,13 @@ export const protein: SceneModule = {
         const beat = pingpong(t / ctx.seconds);
         const angle = start + direction * t * 0.042;
         const open = unfolds ? ramp(beat, 0.74, 0.95) * 13 : 0;
-        const distance = lerp(36, 30, ramp(beat, 0, 0.55)) + open;
+        const distance = lerp(37, 33, ramp(beat, 0, 0.55)) + open;
         const height = tilt + 0.16 * Math.sin(t * 0.05);
         out.position
           .set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height))
           .multiplyScalar(distance);
         // Slightly off centre, which leaves room for the text.
-        out.target.set(0, 0, 0).addScaledVector(out.position.clone().cross(UP).normalize(), -1.6);
+        out.target.copy(out.position).cross(UP).setLength(-1.6);
         out.fov = 35;
         out.focus = distance - 2.5;
         out.aperture = 0.55;

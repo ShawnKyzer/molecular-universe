@@ -8,10 +8,10 @@ import type { CameraPose, SceneModule } from '../types';
 
 /** World units per ångström: beside the helix, and with the whole fibre in view. */
 const ATOMIC_SCALE = 0.43;
-const FIBRE_SCALE = 0.056;
+const FIBRE_SCALE = 0.075;
 /** Base pairs passed on the flight along the groove, and by the open fork. */
-const FLIGHT = 46;
-const FORK_TRAVEL = 16;
+const FLIGHT = 28;
+const FORK_TRAVEL = 12;
 
 /** One double helix from its atoms, through an open fork, to the chromatin fibre it winds into. */
 export const dna: SceneModule = {
@@ -51,10 +51,13 @@ export const dna: SceneModule = {
 
     // The helix rises from near the lens into the depth, to one side or the other.
     const side = rng.sign();
-    const axis = new Vector3(0.56 * side, 0.5, -0.67).normalize();
+    const axis = new Vector3(rng.range(0.38, 0.68) * side, rng.range(0.46, 0.6), -0.67).normalize();
     const upright = new Quaternion().setFromUnitVectors(UP, axis);
+    const toUpright = upright.clone().invert();
+    const lens = new Vector3();
     const spin = new Quaternion();
-    const start = rng.range(0, Math.PI * 2);
+    const start = rng.range(-0.55, 0.55);
+    const unroll = rng.range(-1.6, 1.6);
     const travel = rng.sign();
     const fork = chromatin.middle + rng.range(-30, 30);
 
@@ -117,9 +120,10 @@ export const dna: SceneModule = {
       const away = ramp(beat, 0.58, 0.9);
       out.position.copy(GROOVE).lerp(BESIDE, aside).lerp(FAR, away).normalize();
       out.position.x *= side;
-      const distance = lerp(lerp(22, 32, aside), 40, away);
+      const distance = lerp(lerp(24.5, 32, aside), 40, away);
       out.position.multiplyScalar(distance);
-      out.target.set(0, 0, 0);
+      // A little off the axis: the near end needs room.
+      out.target.set(-1.5 * side * (1 - aside), 0.8 * (1 - aside), 0);
       out.fov = 35;
       out.focus = distance - lerp(4, 1.5, aside);
       out.aperture = lerp(0.6, 0.42, away);
@@ -135,9 +139,20 @@ export const dna: SceneModule = {
       state.focus = state.fork - travel * FLIGHT * (1 - flown(beat));
       state.opening = hold(beat, 0.33, 0.43, 0.52, 0.61);
       camera(t, pose);
-      state.eye.copy(pose.position);
+      // The show may turn the whole scene about +y; the level of detail is measured in the world.
+      root.updateWorldMatrix(true, false);
+      state.eye.copy(pose.position).applyMatrix4(root.matrixWorld);
 
-      const roll = start + t * 0.045 + travel * flown(beat) * 2.2;
+      // The major groove lies on +x of a base pair. It faces the lens at the pair in focus, so the flight
+      // follows it and the strands of the fork part across the view.
+      lens.copy(pose.position).applyQuaternion(toUpright);
+      const roll =
+        Math.atan2(-lens.z, lens.x) -
+        chromatin.twist * (state.focus - chromatin.middle) +
+        start +
+        0.7 * travel * (1 - flown(beat)) +
+        0.12 * Math.sin(t * 0.13) +
+        unroll * ramp(beat, 0.6, 1);
       spin.setFromAxisAngle(UP, roll);
       const place = (group: Group, scaleBy: number) => {
         group.scale.setScalar(scaleBy);
@@ -162,7 +177,7 @@ export const dna: SceneModule = {
       waters.scale.setScalar(scale / ATOMIC_SCALE);
       waters.visible = zoom < 0.7;
       // Fluid streams past with the helix. The shader multiplies the flow by time.
-      const passed = chromatin.rise * scale * travel * FLIGHT * flown(beat);
+      const passed = chromatin.rise * ATOMIC_SCALE * (state.focus - fork + travel * FLIGHT);
       flow
         .copy(axis)
         .multiplyScalar(t > 0 ? -passed / t : 0)
@@ -189,6 +204,6 @@ export const dna: SceneModule = {
 const UP = new Vector3(0, 1, 0);
 const FORWARD = new Vector3(0, 0, 1);
 /** Directions from the subject to the lens: down the groove, beside the fork, and in front of the fibre. */
-const GROOVE = new Vector3(-0.3, -0.1, 0.95).normalize();
+const GROOVE = new Vector3(-0.08, -0.12, 0.98).normalize();
 const BESIDE = new Vector3(0.35, 0.02, 0.94).normalize();
 const FAR = new Vector3(0.12, 0.1, 0.99).normalize();
