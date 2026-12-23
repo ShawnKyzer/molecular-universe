@@ -31,6 +31,8 @@ export interface SurfaceOptions {
   scatter?: number;
   /** Fine grain of the skin, so a large surface does not look like moulded plastic. */
   relief?: number;
+  /** Brightness of the glowing edge of the wipe. */
+  edge?: number;
 }
 
 /** Vertices move in shadows too, so both use the same code. */
@@ -62,6 +64,7 @@ export class Surface {
     uAccentMix: { value: 0.6 },
     uScatter: { value: 0 },
     uRelief: { value: 0 },
+    uEdge: { value: 1.2 },
     uGuestA: { value: new Vector3() },
     uGuestB: { value: new Vector3() },
     uGuestRadius: { value: 0 },
@@ -75,6 +78,7 @@ export class Surface {
     this.#uniforms.uAccentMix.value = options.accentMix ?? 0.6;
     this.#uniforms.uScatter.value = options.scatter ?? 0;
     this.#uniforms.uRelief.value = options.relief ?? 0;
+    this.#uniforms.uEdge.value = options.edge ?? 1.2;
     this.#shadows = options.shadows ?? true;
     const geometry = track.add(new BufferGeometry());
     geometry.setAttribute('position', new BufferAttribute(field(mesh, 'position'), 3, true));
@@ -121,16 +125,22 @@ uniform mat3 normalMatrix;
 uniform float uAccentMix;
 uniform float uScatter;
 uniform float uRelief;
+uniform float uEdge;
 uniform vec3 uAccent;
 uniform vec3 uTagColor;
 uniform float uTagGlow;
 varying float vAo;
 varying float vTag;`,
       fragmentColor: `${reveal}
+// With multisampling a varying is extrapolated past the edge of a triangle seen edge-on, and one such
+// sample would bloom over the whole frame.
+float muOpen = clamp(vAo, 0.0, 1.0);
+diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 1.0);
+float muTag = smoothstep(0.25, 0.75, vTag);
 float muPatch = smoothstep(-0.35, 0.55, mu_snoise(vMuLocal * 1.7 + 3.0));
 diffuseColor.rgb = mix(diffuseColor.rgb, uAccent, muPatch * uAccentMix);
-diffuseColor.rgb = mix(diffuseColor.rgb, uTagColor, vTag * smoothstep(0.0, 0.35, uTagGlow) * 0.9);
-float muAo = vAo * vAo;
+diffuseColor.rgb = mix(diffuseColor.rgb, uTagColor, muTag * smoothstep(0.0, 0.2, uTagGlow) * 0.9);
+float muAo = muOpen * muOpen;
 // Occluded creases keep some colour, as light bleeds through soft matter.
 diffuseColor.rgb *= mix(diffuseColor.rgb * 0.35 + 0.02, vec3(1.0), muAo);`,
       fragmentNormal: `
@@ -147,21 +157,21 @@ if (uRelief > 0.0) {
       fragmentEmissive: `
 float muNdv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
 float muRim = pow(1.0 - muNdv, 3.0);
-totalEmissiveRadiance += mix(uAccent, diffuseColor.rgb, 0.4) * muRim * 0.55 * vAo;
+totalEmissiveRadiance += mix(uAccent, diffuseColor.rgb, 0.4) * muRim * 0.55 * muOpen;
 totalEmissiveRadiance += diffuseColor.rgb * 0.05;
 if (uScatter > 0.0) {
   vec3 muWorld = inverseTransformDirection(normal, viewMatrix);
   // Only the part past the direct light: a warm terminator instead of a hard black one.
   vec3 muSoft = max(mu_wrapLight(muWorld, 0.7) - mu_wrapLight(muWorld, 0.0), 0.0);
-  totalEmissiveRadiance += diffuseColor.rgb * muSoft * uScatter * vAo;
+  totalEmissiveRadiance += diffuseColor.rgb * muSoft * uScatter * muOpen;
 }
-totalEmissiveRadiance += uTagColor * vTag * uTagGlow * (0.22 + 0.5 * muRim);
-if (uReveal < 0.999) totalEmissiveRadiance += uGlow * (1.0 - smoothstep(0.0, 0.10, muCut)) * 1.2;`,
+totalEmissiveRadiance += uTagColor * muTag * uTagGlow * (0.22 + 0.5 * muRim);
+if (uReveal < 0.999) totalEmissiveRadiance += uGlow * (1.0 - smoothstep(0.0, 0.10, muCut)) * uEdge;`,
       fragmentEnd: `
 // Lights without shadows would leave sparks at the bottom of creases.
 vec3 muShine = totalSpecular + (clearcoatSpecularDirect + clearcoatSpecularIndirect) * material.clearcoat;
-gl_FragColor.rgb = max(gl_FragColor.rgb - muShine * (1.0 - smoothstep(0.35, 0.85, vAo)), 0.0);
-gl_FragColor.rgb *= mix(0.55, 1.0, vAo);
+gl_FragColor.rgb = max(gl_FragColor.rgb - muShine * (1.0 - smoothstep(0.35, 0.85, muOpen)), 0.0);
+gl_FragColor.rgb *= mix(0.55, 1.0, muOpen);
 gl_FragColor.a = mix(uOpacity, 1.0, (1.0 - uOpacity) * muRim * 0.9 * step(0.001, uOpacity)) * step(0.001, uOpacity);`,
     };
     this.material = track.add(

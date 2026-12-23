@@ -11,6 +11,7 @@ import {
 } from 'three';
 import { addAmbience } from '../components/background';
 import { field } from '../components/fields';
+import { narrowness } from '../components/framing';
 import { createMolecule, loadMolecule, type MoleculeData, randomDirection } from '../components/molecule';
 import { blobShape, createDrifters } from '../components/particles';
 import { createRibbon } from '../components/ribbon';
@@ -21,7 +22,7 @@ import { lighting } from '../engine/light-presets';
 import { patchMaterial } from '../engine/materials';
 import type { SceneContext, SceneModule } from '../types';
 
-const SCALE = 0.29;
+const SCALE = 0.272;
 const DECOYS = ['aspirin', 'caffeine', 'paracetamol'] as const;
 
 /**
@@ -120,7 +121,7 @@ export const drug: SceneModule = {
     // The ligand turns about its centroid, so its atoms are stored relative to it.
     const docked = placeAt(0, { c: new Vector3(), q: new Quaternion() });
     const ligandAtoms = Float32Array.from(field(imatinib, 'position'), (x, i) => x - CHANNEL[0]![i % 3]!);
-    const ice = palette.text.clone().lerp(palette.bond, 0.4).multiplyScalar(0.5);
+    const ice = palette.text.clone().lerp(palette.bond, 0.4).multiplyScalar(0.6);
     const ligandElements = field(imatinib, 'element');
     const cpk = new Color();
     const ligand = createMolecule(
@@ -164,7 +165,10 @@ export const drug: SceneModule = {
     facing.premultiply(new Quaternion().setFromAxisAngle(AXIS_Z, roll));
     const turn = rng.sign() * rng.range(1.6, 2.1);
     // At the end the bound ligand lies across the view.
-    const long = ends[1].clone().sub(ends[0]).multiplyScalar(ends[1].x > ends[0].x ? 1 : -1);
+    const long = ends[1]
+      .clone()
+      .sub(ends[0])
+      .multiplyScalar(ends[1].x > ends[0].x ? 1 : -1);
     const inside = facingCamera(INSIDE, long.addScaledVector(INSIDE, -long.dot(INSIDE)).normalize());
     inside.premultiply(new Quaternion().setFromAxisAngle(AXIS_Z, roll * (side > 0 ? 0.6 : 1)));
     const yaw = new Quaternion();
@@ -172,21 +176,18 @@ export const drug: SceneModule = {
       out
         .slerpQuaternions(facing, inside, ramp(beat, 0.6, 0.86))
         .premultiply(
-          yaw.setFromAxisAngle(
-            AXIS_Y,
-            turn * (1 - ramp(beat, 0, 0.3)) + 0.05 * Math.sin(t * 0.17),
-          ),
+          yaw.setFromAxisAngle(AXIS_Y, turn * (1 - ramp(beat, 0, 0.3)) + 0.05 * Math.sin(t * 0.17)),
         );
 
     // Two seeded poses that touch the surface near the pocket but do not fit.
     const mouth = placeAt(12, { c: new Vector3(), q: new Quaternion() }).c;
     const keys: Key[] = [];
-    const swing = rng.range(0, Math.PI * 2);
     for (const [i, [arrive, leave]] of [
       [0.335, 0.37],
       [0.445, 0.475],
     ].entries()) {
-      const angle = swing + i * rng.range(1.9, 2.6);
+      // First beyond the pocket, then on the side of the channel; above or below, the frame would cut it.
+      const angle = (i === 0 ? Math.PI : 0) + rng.range(-0.75, 0.75);
       const up = FRONT.clone().cross(right);
       const lateral = right.clone().multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
       const out = FRONT.clone().addScaledVector(lateral, 0.45).normalize();
@@ -257,7 +258,7 @@ export const drug: SceneModule = {
       place.q.premultiply(q);
       a.copy(ends[0]).applyQuaternion(place.q).add(place.c);
       b.copy(ends[1]).applyQuaternion(place.q).add(place.c);
-      surface.setGuest(a, b, beat < 0.5 ? 0 : 4.6 * hold(depth, 0.2, 2.5, 9, 15));
+      surface.setGuest(a, b, beat < 0.5 ? 0 : 2.7 * hold(depth, 0.2, 2.5, 9, 15));
 
       // Before the search the ligand floats free and does not turn with the kinase.
       const held = ramp(beat, 0.17, 0.3);
@@ -279,12 +280,13 @@ export const drug: SceneModule = {
         const clear = ramp(beat, 0.62, 0.78);
         surface.opacity = lerp(1, 0.13, clear);
         ribbon.mesh.visible = clear > 0;
+        ribbon.selfLight = lerp(0.1, 0.02, ramp(beat, 0.75, 0.9));
         const breathing = 0.5 + 0.5 * Math.sin(t * 0.85) * motion;
         const bound = ramp(beat, 0.59, 0.64);
         surface.tagGlow = lerp(0.42 + 0.38 * breathing, 0.75, bound) * lerp(1, 0.55, clear);
-        ligand.glow = 0.05 + 0.2 * bound + 0.05 * breathing;
+        ligand.glow = 0.05 + 0.15 * bound + 0.45 * ramp(beat, 0.76, 0.9) + 0.05 * breathing;
         // Slimmer atoms leave room for the interaction lines.
-        ligand.morph('glass', 'ball-stick', 0.75 * ramp(beat, 0.76, 0.92));
+        ligand.morph('glass', 'ball-stick', 0.5 * ramp(beat, 0.76, 0.92));
         partners.grow = ramp(beat, 0.7, 0.86);
         dashes.show(ramp(beat, 0.8, 0.94));
         for (const { molecule, home, axis, phase } of decoys) {
@@ -298,11 +300,15 @@ export const drug: SceneModule = {
       },
       pose(t, out) {
         const beat = pingpong(t / ctx.seconds);
-        const angle = 0.16 * Math.sin(t * 0.07 + swayPhase);
-        const height = 0.12 + 0.08 * Math.sin(t * 0.05);
         const search = hold(beat, 0.2, 0.36, 0.62, 0.78);
         const close = ramp(beat, 0.72, 0.96);
-        const distance = lerp(lerp(33, 29, search), 15.5, close);
+        // Inside the pocket only the prepared view is free of ribbon turns.
+        const steady = 1 - 0.8 * close;
+        const angle = 0.16 * steady * Math.sin(t * 0.07 + swayPhase);
+        const height = steady * (0.12 + 0.08 * Math.sin(t * 0.05));
+        // Leave headroom for the free ligand on narrow displays and for both rejected poses.
+        const narrow = narrowness();
+        const distance = lerp(lerp(35 + 18 * narrow, 41 + 4 * narrow, search), 15.5, close);
         cameraDirection.set(
           Math.sin(angle) * Math.cos(height),
           Math.sin(height),
@@ -311,11 +317,12 @@ export const drug: SceneModule = {
         orient(beat, t, q);
         pocket.copy(docked.c).multiplyScalar(SCALE).applyQuaternion(q);
         // Beside the text at first, then between kinase and ligand, then on the binding site.
-        out.target.set(side * lerp(3.2, 2.2, search), 0, 0).lerp(pocket, close);
+        out.target.set(side * lerp(2.6 + narrow, 1.6, search), 0, 0).lerp(pocket, close);
         out.position.copy(out.target).addScaledVector(cameraDirection, distance);
         out.fov = 35;
-        out.focus = lerp(distance - 6.5, distance, close);
-        out.aperture = lerp(0.5, 0.6, close);
+        out.focus = lerp(distance - 6.5, distance - 1.5, close);
+        // The depth of the clear surface counts, not of the ligand behind it, so the lens closes a little.
+        out.aperture = lerp(0.5, 0.28, close);
       },
       surfacePoints: (n) => {
         const points = surface.surfacePoints(n, rng.fork());
@@ -356,7 +363,11 @@ function placeAt(depth: number, out: Place): Place {
   const p = CHANNEL[i]!;
   const n = CHANNEL[i + 1]!;
   out.c.set(lerp(p[0], n[0], f), lerp(p[1], n[1], f), lerp(p[2], n[2], f));
-  out.q.slerpQuaternions(qa.set(p[3], p[4], p[5], p[6]).normalize(), qb.set(n[3], n[4], n[5], n[6]).normalize(), f);
+  out.q.slerpQuaternions(
+    qa.set(p[3], p[4], p[5], p[6]).normalize(),
+    qb.set(n[3], n[4], n[5], n[6]).normalize(),
+    f,
+  );
   return out;
 }
 
@@ -392,7 +403,8 @@ function along(keys: readonly Key[], beat: number, out: Place): void {
 function touch(protein: Baked, ligand: Float32Array, q: Quaternion, aim: Vector3, out: Vector3): Vector3 {
   const atoms = field(protein, 'atomPos');
   const turned: Vector3[] = [];
-  for (let i = 0; i < ligand.length; i += 3) turned.push(new Vector3().fromArray(ligand, i).applyQuaternion(q));
+  for (let i = 0; i < ligand.length; i += 3)
+    turned.push(new Vector3().fromArray(ligand, i).applyQuaternion(q));
   const c = aim.clone().addScaledVector(out, 45);
   for (let step = 0; step < 24; step++) {
     let nearest = Infinity;
@@ -454,7 +466,12 @@ function contactResidues(protein: Baked, imatinib: Baked): MoleculeData {
     wanted.add(residue[nearest]!);
   }
   const slot = new Map<number, number>();
-  const out = { position: [] as number[], element: [] as number[], bonds: [] as number[], order: [] as number[] };
+  const out = {
+    position: [] as number[],
+    element: [] as number[],
+    bonds: [] as number[],
+    order: [] as number[],
+  };
   for (let i = 0; i < element.length; i++) {
     if (!wanted.has(residue[i]!)) continue;
     slot.set(i, out.element.length);
