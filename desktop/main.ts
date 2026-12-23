@@ -1,6 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { setTimeout as setTimeoutAsync } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import {
   app,
@@ -25,6 +27,8 @@ const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self
 
 const mode = process.argv.includes('--screensaver') ? 'screensaver' : 'manual';
 const profile = process.env.MU_PROFILE ?? 'default';
+// Tests serve a stub page instead of the web app; an installed app ignores this.
+const dist = (!app.isPackaged && process.env.MU_DIST) || join(app.getAppPath(), 'dist');
 const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'desktop');
 
 function setAutostart(enable: boolean): void {
@@ -85,7 +89,7 @@ function relaunch(): void {
 }
 
 async function serve(request: Request): Promise<Response> {
-  const root = join(app.getAppPath(), 'dist');
+  const root = resolve(dist);
   const { host, pathname } = new URL(request.url);
   let file: string;
   try {
@@ -167,6 +171,22 @@ function play(): void {
   win.on('minimize', holdDisplay);
   win.on('restore', holdDisplay);
 
+  // Runs only after a good report, so a profile that fails never flashes a window.
+  const present = async () => {
+    win.show();
+    // A window with a title bar loses the fullscreen request if it is sent before the window manager has framed it.
+    // Focus shows that it has; the delay is for when focus is refused.
+    if (!saver) await Promise.race([once(win, 'focus'), setTimeoutAsync(300)]);
+    if (win.isDestroyed()) return;
+    win.setFullScreen(true);
+    if (saver) {
+      win.moveTop();
+      win.focus();
+      coverOtherDisplays(win);
+    }
+    holdDisplay();
+  };
+
   const fail = async (reason: string) => {
     if (state !== 'probing') return;
     state = 'failed';
@@ -197,15 +217,7 @@ function play(): void {
     if (profile !== 'default' && !/nvidia/i.test(name)) return void fail(`Rendering landed on ${name}`);
     state = 'playing';
     clearTimeout(timeout);
-    // Shown only now, so a profile that fails never flashes a window.
-    win.show();
-    win.setFullScreen(true);
-    if (saver) {
-      win.moveTop();
-      win.focus();
-      coverOtherDisplays(win);
-    }
-    holdDisplay();
+    void present();
   });
   ipcMain.on('mu:toggle-fullscreen', (event) => {
     if (fromApp(event) && !saver) win.setFullScreen(!win.isFullScreen());

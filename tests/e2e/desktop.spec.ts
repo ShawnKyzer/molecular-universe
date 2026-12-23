@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test';
@@ -10,11 +10,16 @@ const electron = resolve('node_modules/electron/dist/electron');
 let home: string;
 let app: ElectronApplication | undefined;
 
+/** Never reports a renderer by itself, unlike the real app. */
+const STUB_PAGE = '<!doctype html><title>stub</title><body></body>';
+
 test.beforeAll(() => {
   execFileSync('npx', ['vite', 'build', '--config', 'vite.desktop.config.ts'], { stdio: 'ignore' });
 });
 test.beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'mu-desktop-'));
+  mkdirSync(join(home, 'stub'));
+  writeFileSync(join(home, 'stub/index.html'), STUB_PAGE);
 });
 test.afterEach(async () => {
   await app?.close().catch(() => undefined);
@@ -22,20 +27,23 @@ test.afterEach(async () => {
   rmSync(home, { recursive: true, force: true });
 });
 
-/** Starts the app the way launch.sh does. */
-async function start(profile: 'nvidia' | 'default', ...args: string[]): Promise<Page> {
+/** Starts the shell the way launch.sh does, on the stub page. */
+const start = (profile: 'nvidia' | 'default', ...args: string[]): Promise<Page> =>
+  launch(profile, join(home, 'stub'), args);
+
+async function launch(profile: 'nvidia' | 'default', dist: string, args: string[] = []): Promise<Page> {
   const nvidia = profile === 'nvidia';
   const flags = nvidia ? ['--use-angle=gl', '--ignore-gpu-blocklist'] : [];
   const env = nvidia ? gpuEnv() : (process.env as Record<string, string>);
   app = await _electron.launch({
     executablePath: electron,
     args: ['--no-sandbox', '--ozone-platform=x11', ...flags, '.', ...args],
-    env: { ...env, XDG_CONFIG_HOME: home, MU_LAUNCHED: '1', MU_PROFILE: profile },
+    env: { ...env, XDG_CONFIG_HOME: home, MU_LAUNCHED: '1', MU_PROFILE: profile, MU_DIST: dist },
   });
   return app.firstWindow();
 }
 
-/** Stands in for the web app, so these tests hold whatever `dist/` contains. */
+/** Reports the renderer in place of the web app. */
 const probe = (page: Page): Promise<string | null> =>
   page.evaluate(() => {
     const canvas = document.body.appendChild(document.createElement('canvas'));
@@ -59,8 +67,17 @@ const windows = (): Promise<{ visible: boolean; fullscreen: boolean; onTop: bool
     })),
   );
 
+test('Escape leaves fullscreen in the real desktop app', async () => {
+  const page = await launch('nvidia', resolve('dist'));
+  await expect
+    .poll(() => page.evaluate(() => innerWidth === screen.width && innerHeight === screen.height))
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await windows())[0]?.fullscreen).toBe(false);
+});
+
 test('serves the bundle and nothing outside it', async () => {
-  const page = await start('nvidia');
+  const page = await launch('nvidia', resolve('dist'));
   expect(page.url()).toBe('app://bundle/');
   const answers = await page.evaluate(async () => {
     const get = async (url: string) => {
@@ -111,6 +128,30 @@ test('plays fullscreen on the NVIDIA GPU, with a context that lasts and hardware
   const status = await app!.evaluate((electronApi) => electronApi.app.getGPUFeatureStatus().gpu_compositing);
   expect(status).toMatch(/^enabled/);
 });
+
+for (const mode of ['manual', 'screensaver'] as const) {
+  test(`${mode} mode fills the display when the page reports while it loads`, async () => {
+    writeFileSync(
+      join(home, 'stub/index.html'),
+      '<!doctype html><title>stub</title><script src="report.js"></script>',
+    );
+    writeFileSync(join(home, 'stub/report.js'), "desktop.reportRenderer('NVIDIA')");
+    const page = await start('nvidia', ...(mode === 'screensaver' ? ['--screensaver'] : []));
+    const size = await app!.evaluate(({ screen }) => screen.getPrimaryDisplay().bounds);
+    // What the page got, because Electron can report fullscreen while the window manager ignored it.
+    const filled = () => page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    await page.waitForTimeout(1000);
+    expect(await filled()).toEqual({ width: size.width, height: size.height });
+    const id = await app!.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((win) => win.webContents.getURL().startsWith('app:'))
+        ?.getNativeWindowHandle()
+        .readUInt32LE(0),
+    );
+    const state = execFileSync('xprop', ['-id', String(id), '_NET_WM_STATE'], { encoding: 'utf8' });
+    expect(state).toContain('_NET_WM_STATE_FULLSCREEN');
+  });
+}
 
 test('manual mode toggles fullscreen and exits on request', async () => {
   const page = await start('nvidia');
