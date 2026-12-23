@@ -33,13 +33,15 @@ molecular-universe --enable-autostart
 
 `--enable-autostart` starts a small user service that opens the screensaver after two minutes without input, on
 mains power only. Moving the mouse or pressing a key ends it. If you were away longer than your GNOME lock time,
-the lock screen comes first, so the desktop is never exposed. Unplugging the charger ends the screensaver.
+the helper requests a GNOME lock before closing the screensaver. It waits up to 1.5 seconds for confirmation.
+The screensaver is not a security boundary: if GNOME cannot lock, the desktop may be visible.
+Unplugging the charger ends the screensaver.
 
 You can also open **Molecular Universe** from the app grid and use it like any other program.
 
 ### Change the delay
 
-Create `~/.config/molecular-universe/idle.json`:
+Create `~/.config/molecular-universe/idle.json` (create the directory first if needed):
 
 ```json
 { "startAfterSeconds": 120, "runOnBattery": false }
@@ -98,6 +100,7 @@ npm install
 npm run dev            # the app at http://localhost:5173
 npm run typecheck && npm run lint && npm test
 npm run build && npm run e2e
+sh tests/integration/idle.sh  # isolated D-Bus tests, not the live desktop
 npm run shots -- --scene=dna --seeds=1,2 --gpu   # frames for review in artifacts/
 npm run soak           # 200 transitions: leaks, stalls, flashes
 npm run desktop        # Electron, unpackaged
