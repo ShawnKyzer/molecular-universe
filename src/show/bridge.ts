@@ -10,7 +10,7 @@ import {
 import '../engine/materials';
 import { Rng } from '../engine/rng';
 import { shared } from '../engine/shared';
-import type { LifeScene, Palette } from '../types';
+import type { Palette } from '../types';
 import type { BridgeStyle } from './transition';
 
 const MAX_COUNT = 40_000 * 1.5 * 2;
@@ -61,18 +61,18 @@ export class Bridge {
     this.#uniforms.uColorB.value.copy(palette.protein).lerp(palette.text, 0.35);
   }
 
-  begin(from: LifeScene | null, to: LifeScene, style: BridgeStyle, count: number): void {
-    const n = Math.min(MAX_COUNT, Math.round(count));
-    const target = to.surfacePoints(n);
-    this.#to.array.set(target);
-    if (from) this.#from.array.set(from.surfacePoints(n));
-    else for (let i = 0; i < n * 3; i++) this.#from.array[i] = target[i]! * 2.6;
+  /** Point sets in world space, equally long. Without `from` the particles gather out of the dark. */
+  begin(from: Float32Array | null, to: Float32Array, style: BridgeStyle): void {
+    const size = Math.min(MAX_COUNT * 3, to.length);
+    this.#to.array.set(to.length > size ? to.subarray(0, size) : to);
+    if (from) this.#from.array.set(from.length > size ? from.subarray(0, size) : from);
+    else for (let i = 0; i < size; i++) this.#from.array[i] = to[i]! * 2.6;
     for (const attribute of [this.#from, this.#to]) {
       attribute.clearUpdateRanges();
-      attribute.addUpdateRange(0, n * 3);
+      attribute.addUpdateRange(0, size);
       attribute.needsUpdate = true;
     }
-    this.points.geometry.setDrawRange(0, n);
+    this.points.geometry.setDrawRange(0, size / 3);
     this.#uniforms.uStyle.value = style === 'dissolve' ? 0 : style === 'helix' ? 1 : 2;
     this.points.visible = true;
   }
@@ -122,17 +122,17 @@ void main() {
     float strand = floor(aSeed.z * 2.0) * 3.14159265 + p.y * 0.32 + turn;
     p = mix(p, vec3(cos(strand) * 6.0, p.y * 1.5, sin(strand) * 6.0), arc * arc * 0.75);
   }
-  p += mu_curl(p * 0.07 + aSeed.w * 0.4 + uTime * 0.03) * arc * (2.2 + 2.4 * aSeed.y);
+  p += mu_curl(p * 0.07 + aSeed.w * 0.4 + uTime * 0.03) * arc * (1.1 + 1.6 * aSeed.y);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   float depth = -mv.z;
   gl_Position = projectionMatrix * mv;
-  float world = mix(0.045, 0.13, aSeed.w * aSeed.w * aSeed.w);
+  float world = mix(0.05, 0.15, aSeed.w * aSeed.w * aSeed.w);
   float pixels = world * projectionMatrix[1][1] * uResolution.y * 0.5 / max(depth, 0.1);
   gl_PointSize = clamp(pixels, 1.5, 40.0);
   float energy = min(1.0, pixels * pixels / 2.25);
   float life = smoothstep(0.0, 0.16, k) * (1.0 - smoothstep(0.82, 1.0, k));
   float near = smoothstep(1.5, 8.0, depth);
-  vColor = mix(uColorA, uColorB, aSeed.z) * life * energy * near * 0.55;
+  vColor = mix(uColorA, uColorB, aSeed.z) * life * energy * near * 1.15;
 }`;
 
 const FRAGMENT = /* glsl */ `

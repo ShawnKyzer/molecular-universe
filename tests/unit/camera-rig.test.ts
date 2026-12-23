@@ -1,6 +1,6 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { expect, test } from 'vitest';
-import { CameraRig, createPose, fitDistance, fitFov } from '../../src/engine/camera-rig';
+import { CameraRig, createPose, fitDistance, fitFov, lerpPose } from '../../src/engine/camera-rig';
 
 test.each([0.5, 1.78, 2.39])('fitDistance frames a radius-10 sphere at aspect %f', (aspect) => {
   const camera = new PerspectiveCamera(fitFov(35, aspect), aspect, 0.1, 500);
@@ -43,4 +43,18 @@ test('settles on a still pose without overshoot', () => {
   const rest = new CameraRig();
   rest.update(pose, 0, 0, false);
   expect(last).toBeCloseTo(rest.camera.position.z, 3);
+});
+
+test('blending two poses goes around the subject, never through it', () => {
+  const a = createPose();
+  const b = createPose();
+  a.position.set(0, 0, 30);
+  b.position.set(5, 3, -26);
+  const out = createPose();
+  for (let k = 0; k <= 1; k += 0.05) {
+    lerpPose(a, b, k, out);
+    expect(out.position.length()).toBeGreaterThan(25);
+  }
+  lerpPose(a, b, 1, out);
+  expect(out.position.distanceTo(b.position)).toBeLessThan(1e-6);
 });

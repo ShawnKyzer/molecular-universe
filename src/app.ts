@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { AmbientSound } from './audio';
 import { CARDS } from './data/cards';
 import { PALETTES } from './data/palettes';
@@ -13,8 +13,9 @@ import { SCENES } from './scenes';
 import { SettingsStore, type Settings } from './settings';
 import { Bridge } from './show/bridge';
 import { Director, type LiveScene } from './show/director';
-import type { CameraPose, SceneId, TierName } from './types';
+import type { CameraPose, LifeScene, LightPreset, SceneId, TierName } from './types';
 import { Input } from './ui/input';
+import { TRANSITION_SECONDS } from './show/transition';
 import { Overlay } from './ui/overlay';
 import { SettingsPanel } from './ui/settings-panel';
 
@@ -49,6 +50,12 @@ export class App {
   #poseB = createPose();
   #pose = createPose();
   #lights = createLightPreset();
+  #lightsA = createLightPreset();
+  #lightsB = createLightPreset();
+  /** Parent of each scene on stage; its heading is chosen when the scene arrives. */
+  #mounts = new Map<LifeScene, Group>();
+  #yaw = 0;
+  #debugYaw = 0;
   #cleanup = new AbortController();
 
   constructor(root: HTMLElement, query: URLSearchParams) {
@@ -60,6 +67,7 @@ export class App {
     this.#frozen = debug && query.has('freeze');
     const forced = debug ? (query.get('quality') as TierName | null) : null;
     this.#tier = forced ?? (settings.quality === 'auto' ? 'high' : settings.quality);
+    if (debug) this.#debugYaw = Number(query.get('yaw') ?? 0);
     const palette = PALETTES[settings.palette];
 
     this.#stage = new Stage(canvas, palette, TIERS[this.#tier]);
@@ -116,16 +124,26 @@ export class App {
             signal: abort,
           }),
         attach: (scene) => {
-          this.#stage.scene.add(scene.root);
+          const mount = new Group();
+          mount.add(scene.root);
+          // A rebuilt scene takes over the heading of the one it replaces.
+          mount.rotation.y = this.#yaw;
+          this.#mounts.set(scene, mount);
+          this.#stage.scene.add(mount);
           if (!this.#director.transition) setPresenceEnabled(scene.root, false);
         },
-        detach: (scene) => this.#stage.scene.remove(scene.root),
+        detach: (scene) => {
+          this.#mounts.get(scene)?.removeFromParent();
+          this.#mounts.delete(scene);
+        },
         compile: (scene) => this.#stage.compile(scene.root),
         beginBridge: (from, to, style) => {
           if (from) setPresenceEnabled(from.root, true);
           setPresenceEnabled(to.root, true);
+          this.#align(to);
           const count = BRIDGE_PARTICLES * TIERS[this.#tier].particles * this.#store.value.particleDensity;
-          this.#bridge.begin(from, to, style, this.#reducedMotion ? count * 0.35 : count);
+          const n = Math.round(this.#reducedMotion ? count * 0.35 : count);
+          this.#bridge.begin(from && this.#surfaceOf(from, n), this.#surfaceOf(to, n), style);
         },
         endBridge: () => {
           this.#bridge.end();
@@ -208,7 +226,7 @@ export class App {
     }
     this.#orbit += (this.#store.value.cameraSpeed - 1) * ORBIT_RATE * (this.#paused ? 0 : dt);
     let pose = this.#pose;
-    let lights = current.module.lighting;
+    let lights = this.#lightsOf(current, this.#lights);
     let shadow = 1;
     this.#poseOf(current, pose);
     if (transition) {
@@ -217,8 +235,10 @@ export class App {
       if (outgoing) {
         this.#poseOf(outgoing, this.#poseA);
         pose = lerpPose(this.#poseA, this.#pose, transition.ease, this.#poseB);
-        lights = lerpLights(outgoing.module.lighting, current.module.lighting, transition.ease, this.#lights);
+        lights = lerpLights(this.#lightsOf(outgoing, this.#lightsA), lights, transition.ease, this.#lightsB);
       }
+      // Bridge particles have no depth of their own, so a wide lens would smear them into fog.
+      pose.aperture *= shadow;
     }
     this.#stage.render({
       pose,
@@ -235,12 +255,61 @@ export class App {
   /** Camera speed scales free flights; around a choreographed subject it only changes the orbit. */
   #poseOf({ module, scene, t }: LiveScene, out: CameraPose): void {
     out.fit = 1;
-    if (module.freeCamera) {
-      scene.pose(t * this.#store.value.cameraSpeed, out);
-      return;
+    scene.pose(module.freeCamera ? t * this.#store.value.cameraSpeed : t, out);
+    if (!module.freeCamera) out.position.sub(out.target).applyAxisAngle(UP, this.#orbit).add(out.target);
+    const yaw = this.#mounts.get(scene)?.rotation.y ?? 0;
+    out.position.applyAxisAngle(UP, yaw);
+    out.target.applyAxisAngle(UP, yaw);
+  }
+
+  #lightsOf({ module, scene }: LiveScene, out: LightPreset): LightPreset {
+    lerpLights(module.lighting, module.lighting, 0, out);
+    out.keyDir.applyAxisAngle(UP, this.#mounts.get(scene)?.rotation.y ?? 0);
+    return out;
+  }
+
+  /**
+   * Turns the arriving scene, with its camera path and lights, so that its camera starts on the side where the
+   * camera already is. The picture is the authored one; only the swing between two scenes disappears.
+   */
+  #align(to: LifeScene): void {
+    const { current, outgoing } = this.#director;
+    const mount = this.#mounts.get(to);
+    if (!mount || !current) return;
+    this.#yaw = this.#debugYaw;
+    mount.rotation.y = this.#yaw;
+    if (!outgoing) return;
+    const heading = (live: LiveScene, ahead: number) => {
+      this.#poseOf({ ...live, t: live.t + ahead }, this.#poseA);
+      return Math.atan2(
+        this.#poseA.position.x - this.#poseA.target.x,
+        this.#poseA.position.z - this.#poseA.target.z,
+      );
+    };
+    const middle = TRANSITION_SECONDS / 2;
+    this.#yaw += heading(outgoing, middle) - heading(current, middle);
+    mount.rotation.y = this.#yaw;
+  }
+
+  /** Surface points in the world, whether or not the scene builds them from its world matrices. */
+  #surfaceOf(scene: LifeScene, n: number): Float32Array {
+    const mount = this.#mounts.get(scene);
+    const yaw = mount?.rotation.y ?? 0;
+    if (mount) {
+      mount.rotation.y = 0;
+      mount.updateMatrixWorld(true);
     }
-    scene.pose(t, out);
-    out.position.sub(out.target).applyAxisAngle(UP, this.#orbit).add(out.target);
+    const points = scene.surfacePoints(n);
+    if (mount) mount.rotation.y = yaw;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    for (let i = 0; i < points.length; i += 3) {
+      const x = points[i]!;
+      const z = points[i + 2]!;
+      points[i] = cos * x + sin * z;
+      points[i + 2] = cos * z - sin * x;
+    }
+    return points;
   }
 
   #showCard(sameScene: boolean): void {

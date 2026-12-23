@@ -35,9 +35,20 @@ export function createPose(): CameraPose {
   };
 }
 
+const from = new Vector3();
+const to = new Vector3();
+const arc = new Quaternion();
+const still = new Quaternion();
+
 export function lerpPose(a: CameraPose, b: CameraPose, k: number, out: CameraPose): CameraPose {
-  out.position.lerpVectors(a.position, b.position, k);
+  // The way around the subject, not the chord, which would pass through it.
+  from.subVectors(a.position, a.target);
+  to.subVectors(b.position, b.target);
+  const distance = MathUtils.lerp(from.length(), to.length(), k);
+  arc.setFromUnitVectors(from.normalize(), to.normalize());
+  still.identity().slerp(arc, k);
   out.target.lerpVectors(a.target, b.target, k);
+  out.position.copy(from).applyQuaternion(still).multiplyScalar(distance).add(out.target);
   out.fov = MathUtils.lerp(a.fov, b.fov, k);
   out.focus = MathUtils.lerp(a.focus, b.focus, k);
   out.aperture = MathUtils.lerp(a.aperture, b.aperture, k);
