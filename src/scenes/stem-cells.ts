@@ -1,11 +1,11 @@
-import { Color, Group, MeshPhysicalMaterial, Quaternion, Vector3 } from 'three';
+import { Color, Group, LatheGeometry, MeshPhysicalMaterial, Quaternion, Vector2, Vector3 } from 'three';
 import { addAmbience, globule } from '../components/background';
 import { createMyofibrils, createNeurites } from '../components/cell-fates';
 import {
   bloodOutline,
   CellProfile,
   fibreOutline,
-
+  HALF_RADIUS,
   type Outline,
   PROFILE_ROWS,
   sphereOutline,
@@ -17,18 +17,19 @@ import { hold, lerp, pingpong, ramp } from '../engine/ease';
 import { lighting } from '../engine/light-presets';
 import type { CardId, SceneModule } from '../types';
 
-const PARENT = 5.9;
-const NUCLEUS = 2.45;
-const SOMA = 2.7;
+const PARENT = 5.6;
+const DAUGHTER = PARENT * HALF_RADIUS;
+const NUCLEUS = 2.35;
+const SOMA = 2.35;
 const DISC = 5.4;
-const FIBRE_LENGTH = 11.5;
-const FIBRE_RADIUS = 2.7;
+const FIBRE_LENGTH = 24;
+const FIBRE_RADIUS = 2.9;
 
 type Fate = 'neuron' | 'muscle' | 'blood';
 const FATES: Record<Fate, { card: CardId; outline: Outline; turn: readonly [number, number, number] }> = {
   neuron: { card: 'neuron', outline: sphereOutline(SOMA), turn: [0, 0.35, 0] },
-  muscle: { card: 'muscle-cell', outline: fibreOutline(FIBRE_LENGTH, FIBRE_RADIUS), turn: [0.3, 0.42, 0.2] },
-  blood: { card: 'red-blood-cell', outline: bloodOutline(DISC), turn: [0, -0.95, 0.5] },
+  muscle: { card: 'muscle-cell', outline: fibreOutline(FIBRE_LENGTH, FIBRE_RADIUS), turn: [0.3, -0.5, 0.2] },
+  blood: { card: 'red-blood-cell', outline: bloodOutline(DISC), turn: [0, -0.75, 0.42] },
 };
 
 /** One stem cell divides; one daughter stays a stem cell, the other becomes a specialised cell. */
@@ -37,30 +38,41 @@ export const stemCells: SceneModule = {
   title: 'Stem Cells and Regenerative Medicine',
   seconds: 60,
   lighting: lighting({
-    key: '#ffd9b8',
+    key: '#ffe6d2',
     fill: '#1f7dff',
     rim: '#4fe0ff',
     keyDir: [-0.6, 0.7, 0.45],
     env: 0.4,
     fogDensity: 0.011,
-    shaft: 0.75,
+    shaft: 0.22,
   }),
   async create(ctx) {
     const { rng, palette } = ctx;
-    const fateName = rng.pick(['neuron', 'muscle', 'blood'] as const);
-    const fate = FATES[fateName];
     const companions = 1 + rng.int(3);
     const flip = rng.sign();
+    const warmth = rng.next();
+    // Green over cyan to blue: every showing has its own culture medium.
+    const culture = (k: number) =>
+      palette.cell
+        .clone()
+        .lerp(palette.bond, Math.min(1, k * 1.7))
+        .lerp(palette.protein, Math.max(0, k - 0.6) * 1.3);
+    const fateName = rng.pick(['neuron', 'muscle', 'blood'] as const);
+    const fate = FATES[fateName];
     const flow = new Vector3(rng.range(0.1, 0.32) * rng.sign(), rng.range(0.04, 0.2), rng.range(-0.08, 0.08));
-    const tint = palette.cell.clone().lerp(palette.bond, rng.range(0, 0.6));
-    const edge = palette.bond.clone().lerp(palette.cell, rng.range(0, 0.55)).lerp(palette.text, 0.18);
+    const tint = culture(warmth);
+    const edge = culture(warmth * 0.8 + 0.15).lerp(palette.text, 0.2);
 
     const root = new Group();
     const kit = await createCellKit(ctx);
 
     // The dividing cell: two halves that share one skin until they part.
     const hero = new Group();
-    hero.rotation.set(0, rng.range(-0.25, 0.25) + (flip < 0 ? Math.PI : 0), rng.range(-0.3, 0.3));
+    hero.rotation.set(
+      0,
+      rng.range(-0.25, 0.25) + (flip < 0 ? Math.PI : 0),
+      rng.sign() * rng.range(0.15, 0.6),
+    );
     root.add(hero);
     const profiles = [new CellProfile(), new CellProfile()] as const;
     for (const profile of profiles) ctx.track.add(profile);
@@ -77,10 +89,15 @@ export const stemCells: SceneModule = {
       // Packed with haemoglobin the cell is a coloured body, thinner and paler in the middle of the disc.
       surface: `
 if (uSolid > 0.0) {
-  vec3 flesh = uTint * (soft * 0.42 + through * 0.45 + 0.03) * (0.75 + 0.35 * cloud);
-  flesh += uEdge * (halo * 0.5 + line * 0.8) * (0.3 + 0.6 * soft) + gloss * 0.7 + mirror * 0.5;
+  // The dimple faces along the axis: thin, so it lets more light through and catches less.
+  float rimward = 1.0 - smoothstep(0.55, 0.98, abs(vDirection.x));
+  vec3 shade = mu_wrapLight(nf, 0.12);
+  vec3 flesh = uTint * (shade * mix(0.35, 0.75, rimward) + soft * 0.1 + through * 0.35 * (1.2 - rimward));
+  flesh *= 0.85 + 0.3 * cloud;
+  flesh += uEdge * (halo * 0.55 + line * 0.7) * (0.2 + 0.7 * soft);
+  flesh += mu_specular(nf, v, 28.0) * vec3(1.0, 0.72, 0.62) * 0.22 + gloss;
   color = mix(color, flesh, uSolid);
-  alpha = mix(alpha, 0.94, uSolid);
+  alpha = mix(alpha, mix(0.8, 0.96, rimward), uSolid);
 }`,
     });
     await ctx.yield();
@@ -91,7 +108,7 @@ if (uSolid > 0.0) {
     hero.add(chosen.root, sister.root, spindle.mesh);
 
     const neurites = fateName === 'neuron' ? createNeurites(ctx, SOMA, chosen, chosen.bumps) : undefined;
-    const muscle = fateName === 'muscle' ? createMyofibrils(ctx, kit, FIBRE_LENGTH, FIBRE_RADIUS) : undefined;
+    const muscle = fateName === 'muscle' ? createMyofibrils(ctx, kit) : undefined;
     const attached = new Group();
     chosen.root.add(attached);
     if (neurites) {
@@ -105,9 +122,9 @@ if (uSolid > 0.0) {
 
     // Neighbours in the same fluid, further from the lens.
     const seats = [
-      new Vector3(15.5 * flip, 5.5, -17),
-      new Vector3(-15 * flip, -7.5, -24),
-      new Vector3(6 * flip, 13, -34),
+      new Vector3(23 * flip, 8, -19),
+      new Vector3(-28 * flip, -11, -26),
+      new Vector3(8 * flip, 19, -38),
     ];
     const others: { cell: LivingCell; seat: Vector3; phase: number }[] = [];
     for (let i = 0; i < companions; i++) {
@@ -117,7 +134,7 @@ if (uSolid > 0.0) {
         profile,
         radius,
         nucleus: radius * rng.range(0.38, 0.44),
-        tint: palette.cell.clone().lerp(palette.bond, rng.range(0, 0.8)),
+        tint: culture(rng.next()),
         edge,
         seed: rng.range(0, 100),
         organelles: 1.6,
@@ -132,7 +149,7 @@ if (uSolid > 0.0) {
 
     root.add(
       createFarCells(ctx, {
-        count: 60,
+        count: 44,
         colors: [tint, palette.bond, palette.protein],
         nucleus: palette.genetic,
         flow: flow.clone().multiplyScalar(1.5),
@@ -142,23 +159,53 @@ if (uSolid > 0.0) {
         box: new Vector3(70, 44, 60),
         size: [0.07, 0.2],
         clear: 12,
-        colors: [palette.reaction, palette.bond, palette.genetic, palette.text],
+        colors: [palette.reaction, palette.bond, palette.genetic],
         flow,
         material: new MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 0.8 }),
       }),
     );
-    addAmbience(ctx, root, { colors: [palette.bond, palette.cell, palette.reaction], shape: null, dust: 5500 });
+    addAmbience(ctx, root, {
+      colors: [palette.bond, palette.cell, palette.reaction],
+      shape: null,
+      dust: 5500,
+    });
+
+    if (fateName === 'blood') {
+      // The marrow around already carries mature cells.
+      const mature = createDrifters(ctx, ctx.track.add(discGeometry()), {
+        count: 26,
+        box: new Vector3(120, 70, 50),
+        size: [1.6, 2.8],
+        colors: [new Color('#8c1218'), new Color('#a81c1c')],
+        flow: flow.clone().multiplyScalar(1.4),
+        spin: 0.12,
+        material: new MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.3 }),
+      });
+      mature.position.z = -34;
+      root.add(mature);
+    }
 
     // Where the daughters go, in the space of the dividing cell.
     const toHero = hero.quaternion.clone().invert();
-    const stage = new Vector3(0, 0, 1).applyQuaternion(toHero);
-    const aside = new Vector3(-13 * flip, 2.5, -13).applyQuaternion(toHero);
+    const facing = turned(fate.turn, fateName === 'muscle' ? 1 : flip);
+    const stage = new Vector3(0, 0, 1);
+    // The near end of the long fibre runs out of the picture past the lens.
+    if (fateName === 'muscle') stage.add(new Vector3(8, 0, 0).applyQuaternion(facing));
+    stage.applyQuaternion(toHero);
+    const aside = new Vector3(-14.5 * flip, 6.5, -12).applyQuaternion(toHero);
     const still = new Quaternion();
-    const posed = toHero.clone().multiply(turned(fate.turn, flip));
+    const posed = toHero.clone().multiply(facing);
     const turnedAside = new Quaternion().setFromAxisAngle(new Vector3(0.3, 1, 0.2).normalize(), 0.9);
     const pivot = new Vector3();
     const spot = new Vector3();
-    const place = (cell: LivingCell, x: number, target: Vector3, spin: Quaternion, drift: number, k: number) => {
+    const place = (
+      cell: LivingCell,
+      x: number,
+      target: Vector3,
+      spin: Quaternion,
+      drift: number,
+      k: number,
+    ) => {
       pivot.set(x, 0, 0);
       cell.root.quaternion.slerpQuaternions(still, spin, k);
       cell.root.position
@@ -173,7 +220,9 @@ if (uSolid > 0.0) {
         ? palette.protein.clone().lerp(palette.genetic, rng.range(0.1, 0.5))
         : new Color(fateName === 'muscle' ? '#ff7a6b' : '#e01f26');
     const fateEdge =
-      fateName === 'neuron' ? palette.bond.clone().lerp(palette.text, 0.2) : new Color('#ffb59a');
+      fateName === 'neuron'
+        ? palette.bond.clone().lerp(palette.text, 0.2)
+        : new Color('#ffab8c').multiplyScalar(1.25);
     const { uTint, uEdge, uClarity, uAmplitude } = chosen.front.uniforms;
     const swing = rng.sign() * rng.range(0.22, 0.32);
     const phase = rng.range(0, Math.PI * 2);
@@ -221,8 +270,10 @@ if (uSolid > 0.0) {
       place(chosen, core, stage, posed, drift, travel);
       place(sister, -core, aside, turnedAside, drift, travel);
 
-      uTint.value.lerpColors(tint, fateTint, coloured);
-      uEdge.value.lerpColors(edge, fateEdge, coloured);
+      // By way of ice white: a straight mix of green and red would turn muddy.
+      const pale = hold(beat, 0.58, 0.68, 0.69, 0.82) * (neurites ? 0 : 1);
+      uTint.value.lerpColors(tint, fateTint, coloured).lerp(palette.text, pale * 0.85);
+      uEdge.value.lerpColors(edge, fateEdge, coloured).lerp(palette.text, pale * 0.85);
       const own = chosen.uniforms;
       attached.position.x = core;
       if (neurites) {
@@ -233,16 +284,21 @@ if (uSolid > 0.0) {
         own.uOrganelles.value = lerp(1, 0.62, changed);
         own.uReticulum.value *= 1 - ramp(beat, 0.58, 0.68);
         chosen.nucleus.scale.multiplyScalar(lerp(1, 0.68, changed));
+        uClarity.value = lerp(0.14, 0.34, changed);
       } else if (muscle) {
-        muscle.uShow.value = ramp(beat, 0.7, 0.92);
+        muscle.uShow.value = ramp(beat, 0.68, 0.92);
+        muscle.uSpan.value = lerp(DAUGHTER, FIBRE_LENGTH, changed);
+        muscle.uGirth.value = lerp(DAUGHTER, FIBRE_RADIUS, changed);
         muscle.bundle.visible = muscle.nuclei.visible = muscle.uShow.value > 0;
         own.uAlign.value = changed;
         own.uVilli.value = 1 - changed;
         own.uOrganelles.value = lerp(1, 0.6, changed);
         own.uReticulum.value *= 1 - ramp(beat, 0.58, 0.68);
         // Nuclei of a fibre lie flat under its skin.
-        chosen.nucleus.position.y = lerp(0, FIBRE_RADIUS * 0.8, ramp(beat, 0.64, 0.8));
-        chosen.nucleus.scale.multiplyScalar(lerp(1, 0.4, ramp(beat, 0.6, 0.78)));
+        const flat = ramp(beat, 0.62, 0.8);
+        chosen.nucleus.position.y = lerp(0, FIBRE_RADIUS * 0.84, flat);
+        chosen.nucleus.scale.multiplyScalar(lerp(1, 0.4, flat));
+        chosen.nucleus.scale.y *= lerp(1, 0.4, flat);
         uAmplitude.value = lerp(PARENT * 0.045, 0.09, changed);
       } else {
         const leave = ramp(beat, 0.62, 0.84);
@@ -253,9 +309,9 @@ if (uSolid > 0.0) {
         own.uOrganelles.value = 1 - ramp(beat, 0.58, 0.72);
         own.uReticulum.value *= 1 - ramp(beat, 0.56, 0.66);
         own.uVilli.value = 1 - ramp(beat, 0.58, 0.74);
-        uSolid.value = ramp(beat, 0.66, 0.86);
+        uSolid.value = ramp(beat, 0.7, 0.88);
         uAmplitude.value = lerp(PARENT * 0.045, 0.07, changed);
-        uClarity.value = lerp(0.16, 0.6, coloured);
+        uClarity.value = lerp(0.14, 0.6, coloured);
       }
       chosen.update();
       sister.update();
@@ -276,16 +332,17 @@ if (uSolid > 0.0) {
       pose(t, out) {
         const beat = pingpong(t / ctx.seconds);
         const angle = swing * Math.sin(t * 0.055 + phase);
-        const close = hold(beat, 0.05, 0.2, 0.3, 0.46);
-        const distance = lerp(31, 26, close) + 2.5 * ramp(beat, 0.42, 0.55);
+        // Close for the spindle, wide for the parting halves, then in on the daughter that changes.
+        const close = hold(beat, 0.05, 0.18, 0.22, 0.34);
+        const distance = lerp(31, 25, close) + 3.5 * hold(beat, 0.24, 0.36, 0.44, 0.62);
         const up = height + 0.1 * Math.sin(t * 0.043 + phase * 2);
         out.position
           .set(Math.sin(angle) * Math.cos(up), Math.sin(up), Math.cos(angle) * Math.cos(up))
           .multiplyScalar(distance);
         out.target.set(-1.2 * (1 - close * 0.6), 0, 0);
         out.fov = 35;
-        out.focus = distance - lerp(3.4, 2.4, ramp(beat, 0.5, 0.75));
-        out.aperture = 0.85;
+        out.focus = distance - lerp(2.2, 1.6, ramp(beat, 0.5, 0.75));
+        out.aperture = 0.8;
       },
       surfacePoints: (n) => {
         const points = new Float32Array(n * 3);
@@ -318,6 +375,19 @@ if (uSolid > 0.0) {
     };
   },
 };
+
+/** Red blood cell of unit radius, turned around y. */
+function discGeometry(): LatheGeometry {
+  const outline = bloodOutline(1);
+  const at = { x: 0, y: 0 };
+  const points = Array.from({ length: 33 }, (_, i) => {
+    outline(Math.PI * (1 - i / 32), at);
+    return new Vector2(Math.max(at.y, 0), at.x);
+  });
+  const geometry = new LatheGeometry(points, 48);
+  geometry.deleteAttribute('uv');
+  return geometry;
+}
 
 function turned([x, y, z]: readonly [number, number, number], flip: number): Quaternion {
   return new Quaternion()

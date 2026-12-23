@@ -189,26 +189,25 @@ void main() {
   // Light entering from behind scatters forward and leaves through the rim.
   vec3 through = uRimColor * pow(clamp(dot(-v, uRimDir) * 0.5 + 0.5, 0.0, 1.0), 3.0)
     + uKeyColor * 0.35 * pow(clamp(dot(-v, uKeyDir) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-  vec3 deepTint = uTint * mix(vec3(0.55, 0.75, 1.0), vec3(1.0), clamp(body, 0.0, 1.0));
+  vec3 deepTint = uTint * mix(vec3(0.45, 0.7, 1.0), vec3(1.0), clamp(body, 0.0, 1.0));
 
-  vec3 color = deepTint * (soft * 0.35 + through * 0.5) * (0.35 + 0.95 * body);
-  color += uTint * lit * (0.10 + 0.32 * ridge * ridge + 0.12 * max(ruffle.w, 0.0)) * (0.35 + broad);
-  color += uEdge * (halo * (0.35 + 0.35 * ridge + 0.2 * ruffle.w) * (1.0 - 0.45 * gap) + line * 1.15) * (0.3 + 0.6 * soft);
-  color += uTint * smoothstep(0.45, 0.9, grain) * (0.10 + 0.25 * broad) * lit;
-  vec3 gloss = mu_specular(nf, v, 160.0) * 0.5 + mu_specular(nf, v, 22.0) * 0.05;
-  vec3 mirror = mu_studio(reflect(-v, normalize(mix(n, nf, 0.6)))) * (0.012 + 0.35 * pow(1.0 - ndf, 5.0)) * uEnv * 0.5;
-  float alpha = uClarity * (0.45 + 0.9 * body + 0.5 * ridge * ridge) + broad * 0.22 + halo * 0.4 * (1.0 - 0.5 * gap)
-    + line * 0.6 + smoothstep(0.45, 0.9, grain) * uClarity * 0.35;
+  // Light sent to the eye and light held back are set apart: the middle stays clear, the rim glows.
+  vec3 glow = deepTint * (soft + through) * (0.004 + uClarity * 0.6 * body * body * (0.45 + 0.7 * ridge));
+  glow += uTint * (soft * 0.8 + through * 0.6) * broad * (0.10 + 0.30 * halo + 0.16 * ridge + 0.10 * ruffle.w);
+  glow += uEdge * halo * (0.42 + 0.3 * ridge + 0.22 * ruffle.w) * (1.0 - 0.55 * gap) * (0.25 + 0.6 * soft);
+  glow += uEdge * line * (0.4 + 0.75 * soft);
+  glow += uTint * smoothstep(0.45, 0.9, grain) * (0.012 + 0.07 * broad) * lit;
+  vec3 gloss = mu_specular(normalize(mix(n, nf, 0.3)), v, 700.0) * 0.55;
+  gloss += mu_studio(reflect(-v, n)) * 0.22 * pow(edge, 4.0) * uEnv;
+  float alpha = uClarity * (0.25 + 0.75 * body + 0.35 * ridge * ridge) + broad * 0.2 + halo * 0.42 * (1.0 - 0.5 * gap)
+    + line * 0.5;
   #ifdef MU_BACK
   gloss *= 0.0;
-  mirror *= 0.0;
-  color *= 0.6;
-  alpha *= 0.6;
+  glow *= 0.55;
+  alpha *= 0.5;
   #endif
-  // Highlights sit on top of the skin, so they must not dim where it is clear.
-  float shine = max(max(gloss.r + mirror.r, gloss.g + mirror.g), gloss.b + mirror.b);
-  alpha = clamp(alpha + shine, 0.0, 1.0);
-  color += (gloss + mirror) / max(alpha, 0.05);
+  alpha = clamp(alpha + max(gloss.r, max(gloss.g, gloss.b)), 0.03, 1.0);
+  vec3 color = (glow + gloss) / alpha;
 ${options.surface ?? ''}
   color = mu_applyFog(color, vDepth);
   gl_FragColor = vec4(color, alpha);

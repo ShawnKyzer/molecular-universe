@@ -90,7 +90,7 @@ export class CellProfile {
       rows.set([x, y, nx, ny], i * 4);
     }
 
-    const scale = Math.cbrt((2 / 3) * Math.PI) / Math.cbrt(volume) * radius;
+    const scale = (Math.cbrt((2 / 3) * Math.PI) / Math.cbrt(volume)) * radius;
     const tip = inner * scale;
     // Beyond separation the oval runs apart far faster than cells do, so the lobes are held together.
     const shift = gap * (1 - Math.exp(-tip / gap)) - tip;

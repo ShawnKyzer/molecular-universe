@@ -25,7 +25,7 @@ import { createMembrane, type Membrane, MEMBRANE_RIPPLE } from './membrane';
 
 const COLUMNS = 112;
 const CHROMOSOMES = 23;
-const THREAD_RINGS = 44;
+const THREAD_RINGS = 72;
 const THREAD_SIDES = 6;
 export const MAX_BUMPS = 8;
 
@@ -64,9 +64,9 @@ void mu_skin(float s, vec2 azimuth, out vec3 p, out vec3 n, out float rough) {
     float height = 0.0;
     vec3 slope = vec3(0.0);
     for (int i = 0; i < ${MAX_BUMPS}; i++) {
-      float h = uBumps[i].w * exp(9.0 * (dot(d, uBumps[i].xyz) - 1.0));
+      float h = uBumps[i].w * exp(12.0 * (dot(d, uBumps[i].xyz) - 1.0));
       height += h;
-      slope += 9.0 * h * (uBumps[i].xyz - d * dot(d, uBumps[i].xyz));
+      slope += 12.0 * h * (uBumps[i].xyz - d * dot(d, uBumps[i].xyz));
     }
     p += d * height * uBumpy;
     n = normalize(n - slope * uBumpy / (size + height * uBumpy));
@@ -210,6 +210,7 @@ export function createLivingCell(ctx: SceneContext, kit: CellKit, options: Livin
     radius,
     amplitude: radius * 0.045,
     frequency: 1.35,
+    clarity: 0.14,
     tint: options.tint,
     edge: options.edge,
     seed: options.seed,
@@ -233,8 +234,8 @@ export function createLivingCell(ctx: SceneContext, kit: CellKit, options: Livin
     amplitude: nuclear * 0.05,
     frequency: 1.5,
     tint: palette.genetic,
-    edge: palette.genetic.clone().lerp(palette.text, 0.35),
-    clarity: 0.2,
+    edge: palette.genetic.clone().lerp(palette.text, 0.3).multiplyScalar(1.5),
+    clarity: 0.3,
     seed: options.seed + 5,
     geometry: kit.ball,
     uniforms: { uEnvelope: uniforms.uEnvelope },
@@ -265,8 +266,8 @@ export function createLivingCell(ctx: SceneContext, kit: CellKit, options: Livin
         ctx.uniforms,
         chromatinPatch({
           ...own,
-          uCool: { value: palette.genetic.clone().lerp(palette.protein, 0.3) },
-          uWarm: { value: palette.genetic.clone().lerp(new Color('#ff8fd0'), 0.4) },
+          uCool: { value: palette.genetic.clone().lerp(palette.protein, 0.45) },
+          uWarm: { value: palette.genetic.clone().lerp(new Color('#ff8fd0'), 0.22) },
         }),
       ),
     ),
@@ -277,7 +278,7 @@ export function createLivingCell(ctx: SceneContext, kit: CellKit, options: Livin
     track.add(
       patchMaterial(
         new MeshPhysicalMaterial({
-          color: palette.genetic.clone().lerp(new Color('#ff6fae'), 0.55),
+          color: palette.genetic.clone().lerp(new Color('#ff6fae'), 0.35),
           roughness: 0.6,
           clearcoat: 0.2,
         }),
@@ -302,7 +303,7 @@ n = normalize(n - (lump.xyz - n * dot(lump.xyz, n)) * 0.27);`,
   const share = options.organelles ?? 1;
   const mitochondria = scatter(ctx, kit.mitochondrion, {
     count: Math.round(14 * share),
-    size: [0.75, 1.15],
+    size: [0.6, 1],
     colors: [palette.reaction, palette.reaction.clone().lerp(new Color('#ff7a45'), 0.55)],
     material: new MeshPhysicalMaterial({ roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.35 }),
     key: 'mitochondrion',
@@ -311,18 +312,21 @@ n = normalize(n - (lump.xyz - n * dot(lump.xyz, n)) * 0.27);`,
     fragmentPars: '#include <mu_noise>',
     // Folded inner membrane, seen through the outer one.
     fragmentColor: `
-float fold = sin(vShape.y * 26.0 + 2.2 * sin(vShape.x * 7.0 + vLook.w * 30.0) + vLook.w * 20.0);
-float crista = smoothstep(-0.1, 0.75, fold) * (1.0 - smoothstep(0.5, 0.68, abs(vShape.y)));
-diffuseColor.rgb *= mix(0.34, 1.0, crista);`,
+float warp = mu_snoise(vec3(vShape.xz * 4.0, vShape.y * 2.0) + vLook.w * 40.0);
+float fold = sin(vShape.y * 34.0 + 3.4 * warp + vLook.w * 20.0);
+float crista = smoothstep(-0.3, 0.9, fold) * smoothstep(-0.9, 0.2, warp) * (1.0 - smoothstep(0.42, 0.66, abs(vShape.y)));
+diffuseColor.rgb *= mix(vec3(0.13, 0.09, 0.10), vec3(0.62), crista);`,
+    glass: 0.92,
   });
   const vesicles = scatter(ctx, kit.vesicle, {
-    count: Math.round(26 * share),
-    size: [0.13, 0.34],
+    count: Math.round(44 * share),
+    size: [0.09, 0.36],
     colors: [palette.bond, palette.cell, palette.bond.clone().lerp(palette.text, 0.5), palette.protein],
     material: new MeshPhysicalMaterial({ roughness: 0.18, clearcoat: 1 }),
     key: 'vesicle',
     uniforms: own,
-    fragmentColor: 'diffuseColor.rgb *= 0.55;',
+    fragmentColor: 'diffuseColor.rgb *= 0.5;',
+    glass: 0.16,
   });
   const sheets = scatter(ctx, kit.reticulum, {
     count: Math.max(2, Math.round(4 * share)),
@@ -335,6 +339,7 @@ diffuseColor.rgb *= mix(0.34, 1.0, crista);`,
     fragmentPars: '#include <mu_noise>',
     // Ribosomes stud the sheets.
     fragmentColor: 'diffuseColor.rgb *= 0.5 + 0.9 * smoothstep(0.25, 0.7, mu_snoise(vShape * 34.0));',
+    glass: 0.2,
   });
   inner.add(mitochondria, vesicles, sheets);
 
@@ -351,7 +356,9 @@ diffuseColor.rgb *= mix(0.34, 1.0, crista);`,
     uniforms,
     setOrder(order) {
       back.mesh.renderOrder = order;
+      sheets.renderOrder = order + 1;
       envelope.mesh.renderOrder = order + 2;
+      vesicles.renderOrder = order + 2;
       front.mesh.renderOrder = order + 3;
       villi.renderOrder = order + 5;
     },
@@ -396,7 +403,8 @@ function createVilli(
   const material = track.add(
     createShaderMaterial(ctx.uniforms, {
       transparent: true,
-      depthWrite: false,
+      // Without depth the lens would treat the fringe as background and smear it.
+      depthWrite: true,
       side: DoubleSide,
       defines: { MU_SPEED: '0.120' },
       uniforms: { ...own, uRadius, uAmplitude, uFrequency, uOffset, uEdge },
@@ -446,6 +454,7 @@ varying vec3 vNormalW;
 varying float vAlpha;
 varying float vDepth;
 void main() {
+  if (vAlpha < 0.02) discard;
   mu_presenceDiscard();
   vec3 color = uEdge * (0.25 + 0.7 * mu_wrapLight(normalize(vNormalW), 1.0));
   gl_FragColor = vec4(mu_applyFog(color, vDepth), vAlpha);
@@ -470,6 +479,8 @@ interface ScatterOptions {
   sheet?: boolean;
   fragmentPars?: string;
   fragmentColor?: string;
+  /** Opacity where the surface faces the lens; its outline is always solid. */
+  glass: number;
 }
 
 /** Organelles in places that follow the outline of the cell, slowly carried around by the cytoplasm. */
@@ -483,12 +494,18 @@ function scatter(
   const slot = new Float32Array(count * 4);
   const axis = new Float32Array(count * 4);
   const tint = new Float32Array(count * 3);
+  const [small, large] = options.size;
   const turn = rng.range(0, Math.PI * 2);
   for (let i = 0; i < count; i++) {
     // Even spread: one organelle per latitude band, turned by the golden angle.
     const s = Math.acos(1 - (2 * (i + rng.range(0.2, 0.8))) / count) / Math.PI;
     slot.set(
-      [Math.min(s, 0.93), turn + i * 2.39996 + rng.range(-0.3, 0.3), rng.range(0.56, 0.84), rng.range(...options.size)],
+      [
+        Math.min(s, 0.93),
+        turn + i * 2.39996 + rng.range(-0.3, 0.3),
+        rng.range(0.56, 0.86),
+        small + (large - small) * rng.next() ** 2,
+      ],
       i * 4,
     );
     const v = new Vector3(rng.gaussian(), rng.gaussian(), rng.gaussian()).normalize();
@@ -545,8 +562,12 @@ ${place}`,
       fragmentPars: `varying vec4 vLook;\nvarying vec3 vShape;\n${options.fragmentPars ?? ''}`,
       fragmentColor: `diffuseColor.rgb *= vLook.rgb;\n${options.fragmentColor ?? ''}`,
       fragmentEmissive: SOFT_EDGE,
+      ...(options.glass < 0.9 && {
+        fragmentEnd: `gl_FragColor.a = mix(${options.glass.toFixed(2)}, 1.0, muEdge);`,
+      }),
     }),
   );
+  if (options.glass < 0.9) material.transparent = true;
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
   return mesh;
@@ -604,7 +625,7 @@ n = u * cos(angle) + w * sin(angle);
 float cap = sqrt(max(0.0, 1.0 - pow(abs(t), 14.0)));
 float waist = 1.0 - 0.42 * exp(-t * t * 60.0);
 float coil = 1.0 + 0.07 * sin(t * 46.0 * aPlace.w + angle);
-float thick = mix(0.021, 0.066 * waist * coil, k) * cap;
+float thick = mix(0.012, 0.066 * waist * coil, k) * cap;
 p = (c + n * thick) * uNuclear;
 vTint = mix(uCool, uWarm, aHome.w);`,
     fragmentPars: 'varying vec3 vTint;',
@@ -634,7 +655,7 @@ function threads(rng: Rng, plate: CellKit['plate'], side: 1 | -1): BufferGeometr
     // Each chromosome keeps its own territory in the nucleus.
     const y = 1 - (2 * (c + 0.5)) / CHROMOSOMES;
     const r = Math.sqrt(1 - y * y);
-    const reach = c % 3 === 0 ? 0.32 : 0.68;
+    const reach = c % 3 === 0 ? 0.36 : 0.8;
     const at = [r * Math.cos(c * 2.39996) * reach, y * reach, r * Math.sin(c * 2.39996) * reach] as const;
     const waves = Array.from({ length: 4 }, (_, k) => ({
       f: (k + 1) * 2.4 + rng.range(-0.5, 0.5),
@@ -645,9 +666,9 @@ function threads(rng: Rng, plate: CellKit['plate'], side: 1 | -1): BufferGeometr
       const s = i / (THREAD_RINGS - 1);
       p.set(...at);
       for (const { f, a, o } of waves) {
-        p.x += a[0]! * Math.sin(f * s * 3 + o[0]!);
-        p.y += a[1]! * Math.sin(f * s * 3 + o[1]!);
-        p.z += a[2]! * Math.sin(f * s * 3 + o[2]!);
+        p.x += a[0]! * Math.sin(f * s * 5 + o[0]!);
+        p.y += a[1]! * Math.sin(f * s * 5 + o[1]!);
+        p.z += a[2]! * Math.sin(f * s * 5 + o[2]!);
       }
       // Soft limit just inside the envelope.
       const length = p.length();
@@ -757,8 +778,8 @@ vec3 fibre(float k) {
   vec2 yz = aLine.xy * uNuclear;
   float side = aLine.z;
   if (aLine.w > 1.5) {
-    float reach = k * (0.55 + 0.45 * uShow);
-    return vec3(side * (uPole + reach * uNuclear * 0.55 - k * k * 0.5 * uNuclear), yz * reach * (1.25 + 0.5 * k));
+    vec3 ray = normalize(vec3(1.05 - 0.75 * length(aLine.xy), aLine.xy));
+    return vec3(side * (uPole + ray.x * k * uNuclear * 0.75), ray.yz * k * uNuclear * 0.95);
   }
   float polar = step(0.5, aLine.w);
   float end = mix(uNucleusX, -0.35 * uNuclear, polar);
@@ -777,7 +798,7 @@ void main() {
   world.xyz += flank / max(length(flank), 1e-4) * position.x * 0.022;
   vec4 mv = viewMatrix * world;
   float astral = step(1.5, aLine.w);
-  vAlpha = uShow * mix(0.55, 0.32 * (1.0 - k), astral);
+  vAlpha = uShow * mix(0.6 * (1.0 - step(0.5, aLine.w) * smoothstep(0.6, 1.0, k)), 0.3 * (1.0 - k), astral);
   // Microtubules turn over: a faint brightness travels along them.
   vAlpha *= 0.75 + 0.25 * sin(k * 9.0 - uTime * 0.9 + aLine.x * 20.0);
   vMuPosition = p;
@@ -883,8 +904,10 @@ function reticulum(): BufferGeometry {
         const u = (i / nu) * 2 - 1;
         const w = (j / nv) * 2 - 1;
         const edge = 1 + 0.12 * Math.sin(u * 9 + layer * 2);
-        const a = u * (0.82 - layer * 0.1) + layer * 0.06;
-        const b = w * (0.3 - layer * 0.03) * edge * Math.sqrt(Math.max(0, 1 - u ** 6)) + 0.09 * Math.sin(u * 4 + layer);
+        const a = u * (0.62 - layer * 0.08) + layer * 0.06;
+        const b =
+          w * (0.3 - layer * 0.03) * edge * Math.sqrt(Math.max(0, 1 - u ** 6)) +
+          0.09 * Math.sin(u * 4 + layer);
         const r = 1 + layer * 0.1 + 0.022 * Math.sin(u * 11 + w * 3 + layer * 2.3);
         position.set([r * Math.sin(a) * Math.cos(b), r * Math.sin(b), r * Math.cos(a) * Math.cos(b)], v * 3);
         if (i < nu && j < nv) index.push(v, v + nv + 1, v + 1, v + 1, v + nv + 1, v + nv + 2);

@@ -26,7 +26,7 @@ export function createFarCells(
   const seat = new Float32Array(count * 4);
   const tint = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    seat.set([rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5, rng.range(2, 5.5)], i * 4);
+    seat.set([rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5, 2 + 6 * rng.next() ** 2], i * 4);
     const color = rng.pick(options.colors);
     tint.set([color.r, color.g, color.b, rng.next()], i * 4);
   }
@@ -84,8 +84,8 @@ void main() {
   float rim = smoothstep(0.55, 0.97, r);
   float side = 0.65 + 0.35 * dot(normalize(vAt + 1e-4), normalize(vec2(uRimDir.x, uRimDir.y) + 1e-4));
   vec2 o = vec2(sin(vTint.w * 40.0), cos(vTint.w * 27.0)) * 0.18;
-  float core = 1.0 - smoothstep(0.3, 0.44, length(vAt - o));
-  vec3 color = vTint.rgb * (0.035 + 0.3 * rim * rim * side) + uNucleus * core * 0.09;
+  float core = 1.0 - smoothstep(0.15, 0.5, length(vAt - o));
+  vec3 color = vTint.rgb * (0.04 + 0.085 * rim * side) + uNucleus * core * 0.06;
   gl_FragColor = vec4(color * disc * vLight, 1.0);
 }`,
     }),

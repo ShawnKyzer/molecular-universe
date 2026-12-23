@@ -31,61 +31,80 @@ export function createNeurites(
   const paths: TubePath[] = [];
   const side = new Vector3();
 
-  const walk = (
+  /** One process that tapers to a fine tip, with side branches that leave from inside it. */
+  const grow = (
     from: Vector3,
     heading: Vector3,
     length: number,
     radius: number,
-    end: number,
     distance: number,
-    depth: number,
+    level: number,
     bend: number,
   ): void => {
-    const steps = Math.max(6, Math.round(length / 0.2));
+    const steps = Math.max(8, Math.round(length / 0.16));
     const step = length / steps;
     const p = from.clone();
     const d = heading.clone();
     const points: number[] = [];
     const radii: number[] = [];
     const phase = rng.range(0, 6.3);
-    const axis = new Vector3(rng.gaussian(), rng.gaussian(), rng.gaussian() * 0.5).normalize();
-    const branch = rng.next();
+    const axis = new Vector3(rng.gaussian() * 0.6, rng.gaussian() * 0.6, rng.sign()).normalize();
+    const branches = level === 0 ? 0 : Math.round(length * (level === 2 ? 0.55 : 0.6));
+    let next = 0;
+    let hand = rng.sign();
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
+      const along = k * length;
       points.push(p.x, p.y, p.z);
-      // Slight beads, as in living dendrites.
-      radii.push((radius + (end - radius) * k) * (1 + 0.09 * Math.sin(k * length * 2.6 + phase)));
+      // A trumpet where it leaves the soma, slight beads further out.
+      const flare = distance === 0 ? 1 + 1.3 * Math.exp(-along * 1.5) : 1;
+      const width = (radius * (1 - 0.72 * k) * flare + 0.012) * (1 - k ** 10 * 0.8);
+      radii.push(width * (1 + 0.07 * Math.sin(along * 2.6 + phase)));
+      if (next < branches && k > (next + 0.75) / (branches + 0.4)) {
+        side.crossVectors(axis, d).normalize();
+        const child = d
+          .clone()
+          .addScaledVector(side, hand * rng.range(0.6, 1))
+          .normalize();
+        const rest = (1 - k) * length;
+        grow(
+          p,
+          child,
+          rest * 0.7 + rng.range(0.8, 1.8),
+          width * 0.72,
+          distance + along,
+          level - 1,
+          bend * 1.3,
+        );
+        hand = hand === 1 ? -1 : 1;
+        next++;
+      }
       side.crossVectors(axis, d);
-      d.addScaledVector(side, step * bend * Math.sin(k * length * 0.7 + phase)).normalize();
+      d.addScaledVector(side, step * bend * Math.sin(along * 0.8 + phase)).normalize();
       p.addScaledVector(d, step);
     }
-    paths.push({ points, radii, distance, branch });
-    if (depth === 0) return;
-    const spread = rng.range(0.32, 0.55);
-    side.set(-d.y, d.x, rng.range(-0.5, 0.5)).normalize();
-    for (const sign of [1, -1]) {
-      const child = d.clone().addScaledVector(side, sign * spread * rng.range(0.7, 1.3)).normalize();
-      walk(p, child, length * rng.range(0.6, 0.85), end * 0.86, end * 0.42, distance + length, depth - 1, bend);
-    }
+    paths.push({ points, radii, distance, branch: phase });
   };
 
   const dendrites = 6;
   const turn = rng.range(0, Math.PI * 2);
   for (let i = 0; i <= dendrites; i++) {
     const axon = i === dendrites;
-    // Spread in the picture plane, with some depth; the axon takes the last gap.
-    const a = turn + ((i + rng.range(-0.18, 0.18)) / (dendrites + 1)) * Math.PI * 2;
-    const heading = new Vector3(Math.cos(a), Math.sin(a), rng.range(-0.45, 0.45)).normalize();
-    bumps[i]!.set(heading.x, heading.y, heading.z, soma * (axon ? 0.42 : 0.34));
-    const from = heading.clone().multiplyScalar(soma * 0.92);
-    if (axon) walk(from, heading, 12, 0.36, 0.2, 0, 2, 0.12);
-    else walk(from, heading, rng.range(2.4, 3.4), rng.range(0.34, 0.48), 0.2, 0, 3, 0.3);
+    // Spread in the picture plane or away from the viewer, so none hides the soma; the axon takes the last gap.
+    const a = turn + ((i + rng.range(-0.2, 0.2)) / (dendrites + 1)) * Math.PI * 2;
+    const heading = new Vector3(Math.cos(a), Math.sin(a), rng.range(-0.55, 0.12)).normalize();
+    bumps[i]!.set(heading.x, heading.y, heading.z, soma * (axon ? 0.42 : 0.36));
+    const from = heading.clone().multiplyScalar(soma * 1.02);
+    if (axon) grow(from, heading, 19, 0.36, 0, 1, 0.1);
+    else grow(from, heading, rng.range(6, 9), rng.range(0.36, 0.5), 0, 2, 0.22);
   }
+  // Wide processes first: they hide the roots of their branches.
+  paths.reverse();
   const geometry = track.add(buildTubes(paths, 10));
   const uGrow = { value: 0 };
   const { uTint, uEdge } = cell.front.uniforms;
   const membrane = createMembrane(ctx, {
-    radius: 5.9,
+    radius: 5.6,
     amplitude: 0.1,
     frequency: 2.2,
     tint: uTint.value,
@@ -101,7 +120,7 @@ uniform float uGrow;
 varying vec2 vRun;`,
     // Everything beyond the growing tip has no width yet.
     shape: `
-float tip = smoothstep(0.0, 1.8, uGrow * 19.0 - aDistance);
+float tip = smoothstep(0.0, 1.8, uGrow * 21.0 - aDistance);
 p = position - normal * aRadius * (1.0 - tip);
 n = normal;
 muRough = tip;
@@ -110,8 +129,10 @@ vRun = vec2(aDistance, aBranch);`,
     // Slow signals leave the soma once the arbor is there.
     surface: `
 float run = fract(vRun.x * 0.07 - uTime * 0.075) - 0.5;
-color += uEdge * exp(-run * run * 90.0) * 0.55;
-alpha = clamp(alpha + 0.12 + exp(-run * run * 90.0) * 0.2, 0.0, 1.0);`,
+float signal = exp(-run * run * 110.0);
+vec3 sum = color * alpha + uTint * (soft * 0.07 + lit * 0.05) + uEdge * (broad * broad * 0.4 + signal * (0.07 + 0.22 * ndv * ndv));
+alpha = clamp(alpha + 0.72 + signal * 0.2, 0.0, 1.0);
+color = sum / alpha;`,
   });
   membrane.mesh.material.uniforms.uTint = cell.front.mesh.material.uniforms.uTint!;
   membrane.mesh.material.uniforms.uEdge = cell.front.mesh.material.uniforms.uEdge!;
@@ -122,29 +143,27 @@ export interface Myofibrils {
   bundle: Mesh;
   nuclei: Mesh;
   uShow: { value: number };
+  /** Half length and radius of the fibre at this moment. */
+  uSpan: { value: number };
+  uGirth: { value: number };
 }
 
 /** Banded contractile fibrils in a hexagonal bundle, and the extra nuclei of a muscle fibre under its skin. */
-export function createMyofibrils(
-  ctx: SceneContext,
-  kit: CellKit,
-  halfLength: number,
-  radius: number,
-): Myofibrils {
+export function createMyofibrils(ctx: SceneContext, kit: CellKit): Myofibrils {
   const { palette, rng, track } = ctx;
-  const uShow = { value: 0 };
-  const uniforms = { uShow, uSpan: { value: halfLength }, uGirth: { value: radius } };
+  const uniforms = { uShow: { value: 0 }, uSpan: { value: 1 }, uGirth: { value: 1 } };
 
-  const rod = track.add(rodGeometry(128, 12));
+  const rod = track.add(rodGeometry(160, 12));
   const slots: number[] = [];
-  for (let q = -2; q <= 2; q++) {
-    for (let r = -2; r <= 2; r++) {
-      if (Math.abs(q + r) <= 2) slots.push((q + r / 2) / 2.45, (r * Math.sqrt(0.75)) / 2.45, rng.range(-0.05, 0.05));
+  for (let q = -3; q <= 3; q++) {
+    for (let r = -3; r <= 3; r++) {
+      if (Math.abs(q + r) <= 3)
+        slots.push((q + r / 2) / 3.4, (r * Math.sqrt(0.75)) / 3.4, rng.range(-0.06, 0.06));
     }
   }
   const bundleGeometry = track.add(instancedFrom(rod, slots.length / 3));
   bundleGeometry.setAttribute('aFibre', new InstancedBufferAttribute(new Float32Array(slots), 3));
-  const rose = new Color('#ff5a5f').lerp(palette.genetic, 0.18);
+  const rose = new Color('#e2433f');
   const bundle = new Mesh(
     bundleGeometry,
     track.add(
@@ -158,31 +177,32 @@ uniform float uSpan;
 uniform float uGirth;
 varying float vAlong;`,
         deform: `
-float u = p.x * 0.93;
+float u = p.x;
 float room = sqrt(max(0.0, 1.0 - pow(abs(u), 6.0)));
-float show = smoothstep(0.0, 1.0, clamp(uShow * 1.6 - 0.6 * abs(u), 0.0, 1.0));
+float show = smoothstep(0.0, 1.0, clamp(uShow * 1.5 - 0.5 * fract(aFibre.z * 71.0 + 0.5), 0.0, 1.0));
 vAlong = u * uSpan + aFibre.z;
-p = vec3(u * uSpan, (aFibre.xy * 0.82 + p.yz * 0.155) * uGirth * room * show);`,
+p = vec3(u * uSpan, (aFibre.xy * 0.93 + p.yz * 0.13 * show) * uGirth * room);`,
         fragmentPars: 'varying float vAlong;',
         // Sarcomere: dark A band with a paler H zone, light I band split by a thin Z line.
         fragmentColor: `
-float x = abs(fract(vAlong * 1.05) - 0.5) * 2.0;
-float w = max(fwidth(vAlong) * 2.1, 0.03);
+float x = abs(fract(vAlong * 1.9) - 0.5) * 2.0;
+float w = max(fwidth(vAlong) * 3.8, 0.1);
 float aBand = 1.0 - smoothstep(0.52 - w, 0.52 + w, x);
 float hZone = 1.0 - smoothstep(0.12 - w, 0.12 + w, x);
 float zLine = smoothstep(0.93 - w, 0.93 + w, x);
-diffuseColor.rgb *= mix(vec3(1.35, 1.1, 1.0), vec3(0.42, 0.24, 0.36), aBand) + 0.28 * hZone;
+diffuseColor.rgb *= mix(vec3(0.95, 0.85, 0.8), vec3(0.34, 0.16, 0.2), aBand) + 0.12 * hZone;
 diffuseColor.rgb *= 1.0 - 0.75 * zLine;`,
         fragmentEmissive: `
 float muEdge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0);
-totalEmissiveRadiance += diffuseColor.rgb * (0.12 + 0.5 * muEdge);`,
+totalEmissiveRadiance += diffuseColor.rgb * (0.05 + 0.35 * muEdge);`,
       }),
     ),
   );
   bundle.frustumCulled = false;
 
   const seats: number[] = [];
-  for (let i = 0; i < 9; i++) seats.push(((i + 0.5) / 9) * 1.7 - 0.85 + rng.range(-0.05, 0.05), i * 2.39996);
+  for (let i = 0; i < 15; i++)
+    seats.push(((i + 0.5) / 15) * 1.7 - 0.85 + rng.range(-0.05, 0.05), i * 2.39996);
   const seatGeometry = track.add(instancedFrom(kit.vesicle, seats.length / 2));
   seatGeometry.setAttribute('aSeat', new InstancedBufferAttribute(new Float32Array(seats), 2));
   const nuclei = new Mesh(
@@ -216,7 +236,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (0.12 + 0.8 * muEdge);`,
     ),
   );
   nuclei.frustumCulled = false;
-  return { bundle, nuclei, uShow };
+  return { bundle, nuclei, ...uniforms };
 }
 
 /** Unit rod along x with rounded ends hidden by the taper of the bundle. */
