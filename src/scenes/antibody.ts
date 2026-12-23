@@ -1,6 +1,7 @@
 import { type BufferGeometry, Color, Group, Matrix4, type Object3D, Quaternion, Vector3 } from 'three';
 import { addAmbience } from '../components/background';
 import { field } from '../components/fields';
+import { narrowness } from '../components/framing';
 import { blobShape, createDrifters } from '../components/particles';
 import { createSurface, type Surface } from '../components/surface';
 import type { Baked } from '../data/format';
@@ -49,13 +50,25 @@ export const antibody: SceneModule = {
     await ctx.yield();
 
     // Heavy chains in deep blue, light chains in a brighter one.
-    const heavy = palette.protein.clone().multiplyScalar(0.45);
-    const light = palette.bond.clone().lerp(palette.protein, rng.range(0.15, 0.4)).multiplyScalar(0.6);
+    const [heavy, light] = rng.pick([
+      [
+        palette.protein.clone().multiplyScalar(0.45),
+        palette.bond.clone().lerp(palette.protein, 0.3).multiplyScalar(0.6),
+      ],
+      [
+        palette.protein.clone().multiplyScalar(0.36),
+        palette.text.clone().lerp(palette.protein, 0.45).multiplyScalar(0.62),
+      ],
+      [
+        palette.bond.clone().lerp(palette.protein, 0.45).multiplyScalar(0.3),
+        palette.protein.clone().multiplyScalar(0.9),
+      ],
+    ] as const);
     const white = new Color(1, 1, 1);
     const gold = palette.reaction.clone().multiplyScalar(0.8);
     const chainOf = field(iggData, 'chain');
     const fabChain = field(fabData, 'chain');
-    const look = { accentMix: 0.12, scatter: 0.3, relief: 0.45, color: white, tagColor: gold };
+    const look = { accentMix: 0.12, scatter: 0.3, relief: 0.45, edge: 0.5, color: white, tagColor: gold };
     const igg = createSurface(ctx, iggSkin, {
       ...look,
       accent: palette.bond,
@@ -119,17 +132,20 @@ export const antibody: SceneModule = {
     // The arm comes from the right or, mirrored by half a turn, from the left.
     const side = rng.sign();
     const scenic = new Quaternion().setFromRotationMatrix(
-      new Matrix4().makeBasis(new Vector3(0, -side, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, -side)).transpose(),
+      new Matrix4()
+        .makeBasis(new Vector3(0, -side, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, -side))
+        .transpose(),
     );
     const upright = uprightY(iggData);
     const spin = rng.sign();
-    const spinStart = rng.range(-0.5, 0.5);
+    // Swings through its widest view, seen from the front or from behind.
+    const spinStart = rng.pick([0, Math.PI]) - spin * rng.range(0.7, 0.95);
     const lean = rng.range(-0.18, 0.18);
     const arm = rng.pick(ARMS);
     const armTurn = new Quaternion(...arm.turn).normalize();
     const armShift = new Vector3(...arm.shift);
     const armCentre = chainCentre(iggData, arm.light);
-    const drift = new Vector3(rng.range(-46, -30), 0, rng.range(-16, 16));
+    const drift = new Vector3(rng.range(-52, -38), 0, rng.range(-16, 16));
     const tumble = new Vector3(rng.range(-1, 1), rng.range(-0.4, 0.4), rng.range(-1, 1)).normalize();
     const tumbleBy = rng.range(0.35, 0.6);
     const swayPhase = rng.range(0, 6.28);
@@ -139,6 +155,7 @@ export const antibody: SceneModule = {
     const free = new Quaternion();
     const v = new Vector3();
     const w = new Vector3();
+    const offset = new Vector3();
     const contact = CONTACT.clone().sub(MIDDLE).multiplyScalar(CLOSE).applyQuaternion(scenic);
     let shown = 0;
 
@@ -147,10 +164,10 @@ export const antibody: SceneModule = {
       group.scale.setScalar(CLOSE);
       group.quaternion.copy(turn).multiply(scenic);
       group.position
-        .copy(shift)
-        .sub(CONTACT)
-        .multiplyScalar(CLOSE)
+        .copy(CONTACT)
+        .multiplyScalar(-CLOSE)
         .applyQuaternion(group.quaternion)
+        .addScaledVector(offset.copy(shift).applyQuaternion(scenic), CLOSE)
         .add(contact);
     };
 
@@ -164,7 +181,9 @@ export const antibody: SceneModule = {
 
         // The faces of the contact open to the viewer like the pages of a book.
         const page = open * 1.15 * side;
-        v.copy(NORMAL).multiplyScalar(approach * 62 + open * 24).addScaledVector(drift, ramp(approach, 0.35, 1));
+        v.copy(NORMAL)
+          .multiplyScalar(approach * 52 + open * 24)
+          .addScaledVector(drift, ramp(approach, 0.35, 1));
         q.setFromAxisAngle(tumble, tumbleBy * ramp(approach, 0, 1));
         q.premultiply(free.setFromAxisAngle(AXIS_Y, page + sway * 0.5));
         place(fabGroup, v, q);
@@ -175,7 +194,7 @@ export const antibody: SceneModule = {
         const join = ramp(beat, 0.27, 0.45);
         free
           .copy(upright)
-          .premultiply(q.setFromAxisAngle(AXIS_Y, spinStart + spin * (t * 0.05 + ramp(beat, 0, 0.4) * 1.5)))
+          .premultiply(q.setFromAxisAngle(AXIS_Y, spinStart + spin * ramp(beat, 0, 0.42) * 1.6 + sway))
           .premultiply(q.setFromAxisAngle(AXIS_Z, lean));
         q.copy(fabGroup.quaternion).multiply(armTurn);
         const size = lerp(WHOLE, CLOSE, join);
@@ -186,19 +205,20 @@ export const antibody: SceneModule = {
         v.lerp(w, join);
         iggGroup.quaternion.slerpQuaternions(free, q, join);
         iggGroup.scale.setScalar(size);
-        iggGroup.position.copy(v).sub(w.copy(armCentre).multiplyScalar(size).applyQuaternion(iggGroup.quaternion));
+        iggGroup.position
+          .copy(v)
+          .sub(w.copy(armCentre).multiplyScalar(size).applyQuaternion(iggGroup.quaternion));
 
-        // One front sweeps across: antibody ahead of it, fragment behind it.
-        const front = lerp(28, -9, ramp(beat, 0.36, 0.53)) * side;
-        wipe(igg, iggGroup, across, front * side, 1);
-        wipe(fab, fabGroup, across, front * side, -1);
-        target.setRevealAxis(AXIS_X);
-        target.reveal = ramp(beat, 0.38, 0.54);
+        // One front sweeps across: the antibody ahead of it, the fragment and then its target behind it.
+        const front = lerp(28, -14, ramp(beat, 0.36, 0.56));
+        wipe(igg, iggGroup, across, front, 1);
+        wipe(fab, fabGroup, across, front, -1);
+        wipe(target, targetGroup, across, front, -1);
 
         const glow = ramp(beat, 0.7, 0.8);
         const pulse = 0.5 + 0.5 * Math.sin(t * 0.9) * motion;
         fab.tagGlow = glow * (0.4 + 0.2 * pulse);
-        target.tagGlow = Math.max(glow * (0.4 + 0.2 * pulse), 0.3 * ramp(beat, 0.52, 0.62));
+        target.tagGlow = Math.max(glow * (0.4 + 0.2 * pulse), 0.24 * ramp(beat, 0.56, 0.66));
       },
       pose(t, out) {
         const beat = pingpong(t / ctx.seconds);
@@ -206,9 +226,13 @@ export const antibody: SceneModule = {
         const close = ramp(beat, 0.72, 0.84);
         const angle = lerp(0.3, 0.12, pair) * Math.sin(t * 0.075 + swayPhase);
         const height = lerp(0.1, 0.05, pair) + 0.07 * Math.sin(t * 0.06);
-        const distance = lerp(lerp(33, 34, pair), 28, close);
+        const narrow = narrowness();
+        const distance = lerp(lerp(34, 36, pair), 33, close) * (1 + 0.35 * narrow * pair);
         // Beside the text at first; later halfway between the two partners.
-        out.target.set(-1.5, 0, 0).lerp(v2.set(side * 1.5, 0, 0), pair).lerp(v2.set(contact.x, contact.y * 0.45, 0), close);
+        out.target
+          .set(-1.5 * (1 - narrow), 0, 0)
+          .lerp(v2.set(side * 2.2, 0, 0), pair)
+          .lerp(v2.set(contact.x, 0, 0), close);
         out.position
           .set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height))
           .multiplyScalar(distance)
@@ -241,7 +265,6 @@ export const antibody: SceneModule = {
   },
 };
 
-const AXIS_X = new Vector3(1, 0, 0);
 const AXIS_Y = new Vector3(0, 1, 0);
 const AXIS_Z = new Vector3(0, 0, 1);
 const v2 = new Vector3();
@@ -281,11 +304,15 @@ function uprightY(protein: Baked): Quaternion {
   const left = chainCentre(protein, 2);
   const right = chainCentre(protein, 3);
   // The stem holds the second half of both heavy chains.
-  const stem = chainCentre(protein, 0, 245).add(chainCentre(protein, 1, 245)).multiplyScalar(0.5);
+  const stem = chainCentre(protein, 0, 245)
+    .add(chainCentre(protein, 1, 245))
+    .multiplyScalar(0.5);
   const up = left.clone().add(right).multiplyScalar(0.5).sub(stem).normalize();
   const x = right.clone().sub(left);
   x.addScaledVector(up, -x.dot(up)).normalize();
-  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, up, x.clone().cross(up)).transpose());
+  return new Quaternion().setFromRotationMatrix(
+    new Matrix4().makeBasis(x, up, x.clone().cross(up)).transpose(),
+  );
 }
 
 /** Coarse real antibody: one ball for every 22 residues. Coordinates in ångström. */
