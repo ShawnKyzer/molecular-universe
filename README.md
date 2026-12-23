@@ -27,7 +27,7 @@ artistic interpretation.
 Download the `.deb` from the latest release, then:
 
 ```sh
-sudo apt install ./molecular-universe_1.0.0_amd64.deb
+sudo apt install ./molecular-universe_1.0.1_amd64.deb
 molecular-universe --enable-autostart
 ```
 
@@ -39,14 +39,15 @@ Unplugging the charger ends the screensaver.
 
 You can also open **Molecular Universe** from the app grid and use it like any other program.
 
-### Change the delay
+### Change the delay or the time limit
 
 Create `~/.config/molecular-universe/idle.json` (create the directory first if needed):
 
 ```json
-{ "startAfterSeconds": 120, "runOnBattery": false }
+{ "startAfterSeconds": 120, "stopAfterMinutes": 15, "runOnBattery": false }
 ```
 
+After `stopAfterMinutes` the screensaver ends and GNOME blanks and locks the screen as usual; `0` means no limit.
 If GNOME's own "Screen Blank" time is shorter, the screensaver starts ten seconds before it.
 
 ### When it does not start
@@ -79,7 +80,8 @@ rm -r ~/.config/molecular-universe
 As a screensaver it takes no shortcuts: any input ends it. Open the app from the grid to change its settings;
 both use the same ones. Settings cover the scenes and their length, animation and camera speed, particle density,
 graphics quality, bloom, depth of field, palette, information, rotation, sound, a company logo and reduced motion.
-With quality on "auto" the resolution and detail follow the load of the graphics card.
+With quality on "auto" the resolution and detail drop when the graphics card is too slow; "ultra" is only used when
+chosen. The picture is drawn about 30 times a second to limit heat and power use.
 
 ## On a reception display or in a browser
 
