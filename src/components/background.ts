@@ -1,6 +1,6 @@
 import { type BufferGeometry, Color, type Group, MeshPhysicalMaterial, Vector3 } from 'three';
 import type { SceneContext } from '../types';
-import { blobShape, createDrifters, createParticles } from './particles';
+import { blobShape, createDrifters, createParticles, type Wave } from './particles';
 
 /** Lumpy silhouette of a globular protein, cheap enough to instance by the hundred. */
 export function globule(ctx: SceneContext, lumps = 11): BufferGeometry {
@@ -23,6 +23,8 @@ export interface AmbienceOptions {
   shape?: BufferGeometry | null;
   dust?: number;
   bodies?: number;
+  /** Passed on to the dust. */
+  wave?: Wave;
 }
 
 /** The layers every scene shares: fine dust around the subject and dim bodies far behind it on all sides. */
@@ -35,6 +37,8 @@ export function addAmbience(ctx: SceneContext, root: Group, options: AmbienceOpt
       colors: options.colors,
       size: [0.03, 0.17],
       brightness: 0.9,
+      ...(options.wave && { wave: options.wave }),
+      ...(options.wave && { wave: options.wave }),
     }),
   );
   if (options.shape === null) return;

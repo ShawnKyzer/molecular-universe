@@ -18,6 +18,7 @@ import { scaled } from '../engine/context';
 import { createShaderMaterial, patchMaterial, type Uniforms } from '../engine/materials';
 import type { SceneContext } from '../types';
 import type { MoleculeData } from './molecule';
+import { STRIP_FRAGMENT, stripGeometry } from './reaction-light';
 
 export interface HandoverSide {
   data: MoleculeData;
@@ -40,7 +41,6 @@ export const ARRIVE = [0.35, 1] as const;
 
 /** Radius of a flying atom as a share of its van der Waals radius: the ball-and-stick size. */
 const BEAD = 0.24;
-const THREAD_STEPS = 64;
 
 /**
  * Carries one molecule over into another. Each atom of the old one leaves as it vanishes there, flies on a
@@ -125,15 +125,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (0.16 + 0.7 * muEdge);`,
   );
 
   // Threads: strips that face the camera, from each atom back along its path.
-  const strip = new Float32Array((THREAD_STEPS + 1) * 2 * 3);
-  const index: number[] = [];
-  for (let i = 0; i <= THREAD_STEPS; i++) {
-    strip.set([i / THREAD_STEPS, -1, 0, i / THREAD_STEPS, 1, 0], i * 6);
-    if (i < THREAD_STEPS) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
-  }
-  const threads = new InstancedBufferGeometry();
-  threads.setIndex(index);
-  threads.setAttribute('position', new BufferAttribute(strip, 3));
+  const threads = stripGeometry(64);
   const threadMaterial = ctx.track.add(
     createShaderMaterial(ctx.uniforms, {
       transparent: true,
@@ -143,7 +135,7 @@ totalEmissiveRadiance += diffuseColor.rgb * (0.16 + 0.7 * muEdge);`,
       side: DoubleSide,
       uniforms: { ...uniforms, uLight: { value: ctx.palette.bond } },
       vertexShader: THREAD_VERTEX,
-      fragmentShader: THREAD_FRAGMENT,
+      fragmentShader: STRIP_FRAGMENT,
     }),
   );
 
@@ -256,16 +248,7 @@ void main() {
   float tone = smoothstep(0.35, 0.65, e);
   vec3 tint = mix(mix(aColorA, aColorB, tone), uLight, 0.45);
   float fade = pow(1.0 - lag, 1.6) * smoothstep(0.0, 0.05, head - tail);
-  vColor = tint * fade * (width / drawn) * 1.1 * uPresence;
-}`;
-
-const THREAD_FRAGMENT = /* glsl */ `
-varying vec3 vColor;
-varying float vSide;
-void main() {
-  float light = dot(vColor, vec3(1.0));
-  if (light < 0.01) discard;
-  gl_FragColor = vec4(vColor * (1.0 - vSide * vSide), 1.0);
+  vColor = tint * fade * (width / drawn) * 1.6 * uPresence;
 }`;
 
 const DUST_VERTEX = /* glsl */ `
@@ -293,7 +276,7 @@ void main() {
   gl_PointSize = clamp(pixels, 2.0, 40.0);
   float life = smoothstep(0.0, 0.015, age) * (1.0 - smoothstep(0.03, 0.3, age)) * (1.0 - smoothstep(0.85, 1.0, uProgress));
   vec3 tint = mix(mix(aColorA, aColorB, smoothstep(0.35, 0.65, e)), uLight, 0.4);
-  vColor = tint * life * min(1.0, pixels * pixels / 4.0) * 1.3 * uPresence;
+  vColor = tint * life * min(1.0, pixels * pixels / 4.0) * 1.5 * uPresence;
 }`;
 
 const DUST_FRAGMENT = /* glsl */ `

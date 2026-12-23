@@ -1,4 +1,12 @@
-import { BufferAttribute, type BufferGeometry, Color, CylinderGeometry, IcosahedronGeometry, Quaternion, Vector3 } from 'three';
+import {
+  BufferAttribute,
+  type BufferGeometry,
+  Color,
+  CylinderGeometry,
+  IcosahedronGeometry,
+  Quaternion,
+  Vector3,
+} from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { element } from '../data/elements';
 import type { SceneContext } from '../types';

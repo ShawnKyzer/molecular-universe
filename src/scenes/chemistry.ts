@@ -13,6 +13,7 @@ import { moleculeShape } from '../components/solvent';
 import { element } from '../data/elements';
 import { hold, lerp, pingpong, ramp } from '../engine/ease';
 import { lighting } from '../engine/light-presets';
+import { narrowness } from '../components/framing';
 import type { CardId, SceneModule } from '../types';
 
 const MOLECULES = [
@@ -57,7 +58,15 @@ export const chemistry: SceneModule = {
   }),
   async create(ctx) {
     const { rng, palette } = ctx;
-    const chosen = rng.shuffle([...MOLECULES]).slice(0, HEROES * 2);
+    const order = rng.shuffle([...MOLECULES]);
+    // Water has too few atoms to read as a shape in the distance.
+    const chosen = [
+      ...order.slice(0, HEROES),
+      ...order
+        .slice(HEROES)
+        .filter((key) => key !== 'water')
+        .slice(0, 3),
+    ];
     const data = await Promise.all(chosen.map((key) => loadMolecule(ctx, key)));
     await ctx.yield();
 
@@ -69,7 +78,7 @@ export const chemistry: SceneModule = {
       const roll = rng.sign() * rng.range(0.12, 0.35);
       const { oriented, width, height } = frontal(data[i]!, roll);
       // Water is a hundredth of ATP; its scale is capped so that it stays a molecule, not a planet.
-      const scale = Math.min(FRAME.width / width, FRAME.height / height, 4.6);
+      const scale = Math.min(FRAME.width / width, FRAME.height / height, 5.7);
       const molecule = createMolecule(ctx, oriented, {
         scale,
         refraction: true,
@@ -98,11 +107,7 @@ export const chemistry: SceneModule = {
     const distant = new Group();
     root.add(distant);
     const mirror = rng.sign();
-    const places = [
-      new Vector3(-34, 6, -40),
-      new Vector3(33, -8, -46),
-      new Vector3(8, 25, -75),
-    ];
+    const places = [new Vector3(-34, 6, -40), new Vector3(33, -8, -46), new Vector3(8, 25, -75)];
     const spins = places.map(() => new Vector3(rng.range(0, 6), rng.range(0, 6), rng.range(-0.05, 0.05)));
     const others = places.map((place, i) => {
       const source = data[HEROES + i]!;
@@ -155,6 +160,17 @@ export const chemistry: SceneModule = {
       update({ t, beat, motion }) {
         for (let i = 0; i < HEROES; i++) {
           const { molecule, journey } = heroes[i]!;
+          const u = beat * HEROES - i;
+          const second = ramp(u, 0.3, 0.44);
+          const third = ramp(u, 0.6, 0.74);
+          // On a return trip reverse the same blend, including its partial space-fill endpoint.
+          if (journey[0] === journey[2]) {
+            molecule.morph(journey[0], journey[1], second * (1 - third) * fill(journey[1]));
+          } else if (third > 0) molecule.morph(journey[1], journey[2], third * fill(journey[2]));
+          else molecule.morph(journey[0], journey[1], second * fill(journey[1]));
+          const bulk =
+            (journey[1] === 'space-fill' ? second * (1 - third) : 0) +
+            (journey[2] === 'space-fill' ? third : 0);
           const before = passage(beat, i - 1);
           const after = passage(beat, i);
           molecule.grow = ramp(before, ...ARRIVE) * (1 - ramp(after, ...LEAVE));
@@ -163,18 +179,12 @@ export const chemistry: SceneModule = {
           const gone = ramp(after, -0.12, 0.45);
           const { root: group } = molecule;
           group.position.copy(entry).multiplyScalar(away).addScaledVector(exit, gone);
-          group.scale.setScalar(heroes[i]!.scale * (1 - 0.3 * (away + gone)));
-          const u = beat * HEROES - i;
-          const second = ramp(u, 0.3, 0.44);
-          const third = ramp(u, 0.6, 0.74);
-          if (third > 0) molecule.morph(journey[1], journey[2], third * fill(journey[2]));
-          else molecule.morph(journey[0], journey[1], second * fill(journey[1]));
+          group.scale.setScalar(heroes[i]!.scale * (1 - 0.22 * (away + gone)) * (1 - 0.17 * bulk));
         }
         for (const [i, handover] of handovers.entries()) {
-          for (const [end, hero] of [
-            [handover.from, heroes[i]!],
-            [handover.to, heroes[i + 1]!],
-          ] as const) {
+          for (let j = 0; j < 2; j++) {
+            const end = j === 0 ? handover.from : handover.to;
+            const hero = heroes[i + j]!;
             const { position, scale } = hero.molecule.root;
             end.set(position.x, position.y, position.z, scale.x / hero.scale);
           }
@@ -201,11 +211,13 @@ export const chemistry: SceneModule = {
         }
         const angle = yaw(t);
         const height = 0.1 + 0.1 * Math.sin(t * 0.043 + phase);
-        const distance = 28 + 5 * passing;
+        const narrow = narrowness();
+        const distance = (28 + 5 * passing) * (1 + 0.45 * narrow);
         out.position
           .set(Math.sin(angle) * Math.cos(height), Math.sin(height), Math.cos(angle) * Math.cos(height))
           .multiplyScalar(distance);
-        out.target.set(-1.6 * Math.cos(angle), 0, 1.6 * Math.sin(angle));
+        const aside = 1.6 * (1 - narrow);
+        out.target.set(-aside * Math.cos(angle), 0, aside * Math.sin(angle));
         out.fov = 35;
         // The exchange happens a little deeper; the lens follows and opens its depth of field.
         out.focus = distance - 1.5 + 4 * passing;
