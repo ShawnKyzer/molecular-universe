@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { SCENE_IDS } from '../../src/types';
-import { goTo, info, open, ready, seek, state, watchErrors } from './support';
+import { goTo, type Hook, info, open, ready, seek, state, watchErrors } from './support';
 
 async function pixels(page: Page): Promise<Buffer> {
   return page.locator('canvas').first().screenshot();
@@ -53,6 +53,56 @@ for (const id of SCENE_IDS) {
     expect(errors).toEqual([]);
   });
 }
+
+// Trail threads seen edge-on once wrote a huge value that bloom spread over the whole frame.
+test('reactions: thin threads never flood the frame with light', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await open(page, 'clean&freeze&scene=reactions&seed=3412845921&quality=high&seconds=8');
+  const brightest = await page.evaluate(() => {
+    const hook = (window as unknown as { __mu: Hook }).__mu;
+    const canvas = document.querySelector('canvas')!;
+    const small = new OffscreenCanvas(24, 14).getContext('2d', { willReadFrequently: true })!;
+    let max = 0;
+    // Moments of a dense sweep that all flooded the frame.
+    for (const i of [1001, 3486, 3845, 5045, 6193, 6660, 8197, 8613, 9239, 9863, 11582, 11634]) {
+      hook.seek(5 + ((i + 0.37) * 3.2) / 12_000);
+      small.drawImage(canvas, 0, 0, 24, 14);
+      const { data } = small.getImageData(0, 0, 24, 14);
+      max = Math.max(
+        max,
+        data.reduce((sum, value, k) => (k % 4 === 3 ? sum : sum + value), 0),
+      );
+    }
+    return max / (24 * 14 * 3 * 255);
+  });
+  expect(brightest).toBeGreaterThan(0.01);
+  expect(brightest).toBeLessThan(0.3);
+});
+
+test('atoms-to-life: larger stages arrive without a flash', async ({ page }) => {
+  await open(page, 'clean&freeze&scene=atoms-to-life&seed=11&quality=high');
+  const change = await page.evaluate(() => {
+    const hook = (window as unknown as { __mu: Hook }).__mu;
+    const canvas = document.querySelector('canvas')!;
+    const small = new OffscreenCanvas(48, 27).getContext('2d', { willReadFrequently: true })!;
+    const means: number[] = [];
+    let max = 0;
+    for (let i = 0; i <= 1200; i++) {
+      hook.seek(i * 0.05);
+      small.drawImage(canvas, 0, 0, 48, 27);
+      const { data } = small.getImageData(0, 0, 48, 27);
+      let sum = 0;
+      for (let k = 0; k < data.length; k += 4)
+        sum += 0.2126 * data[k]! + 0.7152 * data[k + 1]! + 0.0722 * data[k + 2]!;
+      const mean = sum / (48 * 27 * 255);
+      for (const earlier of means.slice(-10)) max = Math.max(max, Math.abs(mean - earlier));
+      means.push(mean);
+    }
+    return max;
+  });
+  expect(change).toBeGreaterThan(0.001);
+  expect(change).toBeLessThan(0.1);
+});
 
 test('memory returns to its level after visiting every scene', async ({ page }) => {
   test.setTimeout(400_000);

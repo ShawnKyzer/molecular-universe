@@ -17,6 +17,11 @@ void mu_presenceDiscard() {
 void mu_presenceGlow(inout vec3 color) {
   #if defined(MU_PRESENCE) || defined(MU_STAGE)
   float edge = 1.0 - smoothstep(0.0, 0.06, mix(-0.01, 1.07, uPresence) - mu_presenceField());
+  #ifdef MU_STAGE
+  // A stage of the scale zoom dissolves across the whole frame, where full edges would add up to a flash.
+  color += uGlow * edge * 0.4;
+  #else
   color += uGlow * edge * 1.4;
+  #endif
   #endif
 }

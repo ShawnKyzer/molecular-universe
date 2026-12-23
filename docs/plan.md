@@ -284,7 +284,7 @@ Every scene also has: ambient particles, dust in the light shafts, a depth-faded
 Scene-specific mathematics:
 
 - **Cell division (5):** surface of revolution of a Cassini oval, `y² = -x² - a² + √(4a²x² + b⁴)`. Each daughter is the half `x ≥ x₀`, where `x₀ = 0` if `b ≥ a`, otherwise `√(a² - b²)`; it extends to `√(a² + b²)`. Move `a/b` from 0 to 1.25 and rescale to constant volume. It passes smoothly through separation. Membrane noise is added after.
-- **Scale zoom (12):** stage `k` (0–8) has scale `6^(k - p)`, with `p` running 0→8 in eased plateaus, so each new stage arrives from larger than the frame while the old one shrinks into it. Presence is 1 while `|k - p| < 0.45` and falls to 0 by 0.75.
+- **Scale zoom (12):** stage `k` (0–8) has scale `3^(k - p)`, with `p` running 0→8 in eased plateaus, so each new stage arrives from larger than the frame while the old one shrinks into it. Presence is 1 while `|k - p| < 0.1` and falls to 0 by 0.9, slow enough for the flash limit.
 - **Bilayer (7):** 6 000 lipids × particle factor, two leaflets, tails wobbling in the vertex shader.
 
 ### Visual acceptance, applied to every scene

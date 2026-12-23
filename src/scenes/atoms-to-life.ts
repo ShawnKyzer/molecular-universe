@@ -22,9 +22,13 @@ const cards = [
   'neuron',
   'molecular-universe',
 ] as const satisfies CardId[];
+/** Growth per stage and the slow fade are set by the flash limit: a larger stage arrives over the whole frame. */
+const ZOOM = 3;
+const FADE = [0.1, 0.9] as const;
+
 function progress(beat: number) {
   const x = beat * 8;
-  return Math.floor(x) + ramp(x % 1, 0.04, 0.96);
+  return Math.floor(x) + ramp(x % 1, 0, 1);
 }
 
 export const atomsToLife: SceneModule = {
@@ -164,12 +168,12 @@ export const atomsToLife: SceneModule = {
         for (let k = 0; k < layers.length; k++) {
           const { group, local } = layers[k]!;
           const distance = k - at;
-          group.visible = Math.abs(distance) < 0.75;
+          group.visible = Math.abs(distance) < FADE[1];
           if (!group.visible) continue;
           const framing = k >= 6 ? 0.73 : k === 1 ? 1.35 : 1;
-          group.scale.setScalar(framing * 6 ** distance);
+          group.scale.setScalar(framing * ZOOM ** distance);
           group.rotation.z = roll * Math.min(t, ctx.seconds) * motion * (k >= 6 ? 0.24 : 1);
-          local.uniforms.uPresence.value = presence * (1 - ramp(Math.abs(distance), 0.45, 0.75));
+          local.uniforms.uPresence.value = presence * (1 - ramp(Math.abs(distance), ...FADE));
         }
       },
       pose(_t, out) {
