@@ -11,9 +11,33 @@ export interface Stop {
   front: number;
 }
 
-/** Seconds for one round trip; independent of the showing, so a short one never rushes the camera. */
-export const LAP = 66;
-const STOPS = 6;
+/** One complete circuit at the natural duration, even when the last leg is short. */
+export const LAP = 60;
+
+/** Slots clockwise on two decks. */
+export const SLOTS = [
+  [-33, 12.5],
+  [0, 13.5],
+  [33, 12.5],
+  [33, -12.5],
+  [0, -13.5],
+  [-33, -12.5],
+] as const;
+const STOPS = SLOTS.length;
+
+/** Puts the stops into the slots in flight order: from a random slot, either way round. */
+export function layoutStops(rng: Rng, subjects: readonly { depth: number; front: number }[]): Stop[] {
+  const direction = rng.sign();
+  const first = rng.int(STOPS);
+  return subjects.map(({ depth, front }, i) => {
+    const [x, y] = SLOTS[(first + direction * i + STOPS) % STOPS]!;
+    return {
+      center: new Vector3(x + rng.range(-1.5, 1.5), y + rng.range(-1, 1), rng.range(-1, 1) - depth),
+      view: new Vector3(x * 0.66 + rng.range(-1.2, 1.2), y * 0.6 + rng.range(-1, 1), 10.5 + rng.range(-1, 1)),
+      front,
+    };
+  });
+}
 
 /**
  * Closed flight past six stops at constant speed. The gaze runs along the ring of centres and lingers on
@@ -81,4 +105,4 @@ export class Journey {
 }
 
 /** 0 follows the camera evenly, 1 rests completely at every stop. */
-const LINGER = 0.7;
+const LINGER = 0.36;

@@ -16,7 +16,7 @@ import {
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createShaderMaterial, type Uniforms } from '../engine/materials';
 import type { SceneContext } from '../types';
-import { meshField, smin } from './isosurface';
+import { length, meshField, smin } from './isosurface';
 
 export interface OrganicOptions {
   /** Colour where the blend channel of `aPaint` is 0. Instances multiply it with their tint. */
@@ -44,6 +44,9 @@ export interface OrganicOptions {
   deform?: string;
   /** Fragment code that may change `base` and `n`; `vLocal`, `paint` and `ao` are set. */
   surface?: string;
+  surfacePars?: string;
+  /** Fragment code that may change `color` and `alpha` before fog. */
+  finish?: string;
   uniforms?: Uniforms;
   /** Reads `aPlace`, `aTurn` and `aTint`; set by `createInstances`. */
   instanced?: boolean;
@@ -148,6 +151,7 @@ varying vec3 vWorld;
 varying vec3 vTint;
 varying vec4 vPaint;
 varying float vDepth;
+${options.surfacePars ?? ''}
 void main() {
   mu_presenceDiscard();
   vec3 n = normalize(vNormalW);
@@ -186,6 +190,7 @@ ${options.surface ?? ''}
   #ifdef CLEAR
   alpha = clamp(uOpacity + rim * 0.9 + dot(film, vec3(0.4)) + 0.1 * grain * uOpacity, 0.0, 1.0);
   #endif
+${options.finish ?? ''}
   color = mu_applyFog(color, vDepth);
   gl_FragColor = vec4(color, alpha);
   mu_presenceGlow(gl_FragColor.rgb);
@@ -303,7 +308,7 @@ export function fuse(
   }
   const field = (x: number, y: number, z: number) => {
     let d = 1e3;
-    for (const lump of lumps) d = smin(d, Math.hypot(x - lump.x, y - lump.y, z - lump.z) - lump.r, soft);
+    for (const lump of lumps) d = smin(d, length(x - lump.x, y - lump.y, z - lump.z) - lump.r, soft);
     return d;
   };
   return meshField(ctx, {
@@ -316,7 +321,7 @@ export function fuse(
       let sum = 0;
       let weight = 0;
       for (const lump of lumps) {
-        const w = Math.exp(-6 * (Math.hypot(x - lump.x, y - lump.y, z - lump.z) - lump.r));
+        const w = Math.exp(-6 * (length(x - lump.x, y - lump.y, z - lump.z) - lump.r));
         sum += w * (lump.blend ?? 0);
         weight += w;
       }

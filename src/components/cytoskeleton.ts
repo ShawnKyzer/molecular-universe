@@ -9,7 +9,10 @@ export class Rail {
   readonly #points: Float32Array;
   readonly #sides: Float32Array;
 
-  constructor(at: (k: number, out: Vector3) => Vector3, readonly step: number) {
+  constructor(
+    at: (k: number, out: Vector3) => Vector3,
+    readonly step: number,
+  ) {
     const fine: number[] = [];
     const lengths: number[] = [];
     const p = new Vector3();
@@ -31,13 +34,17 @@ export class Rail {
     for (let n = 0; n < this.count; n++) {
       while (i < samples - 1 && lengths[i + 1]! < n * step) i++;
       const k = (n * step - lengths[i]!) / (lengths[i + 1]! - lengths[i]!);
-      p.fromArray(fine, i * 3).lerp(q.fromArray(fine, i * 3 + 3), k).toArray(this.#points, n * 3);
+      p.fromArray(fine, i * 3)
+        .lerp(q.fromArray(fine, i * 3 + 3), k)
+        .toArray(this.#points, n * 3);
     }
     const t = new Vector3();
     const u = new Vector3(0.3, 1, 0.1);
     for (let n = 0; n < this.count; n++) {
       this.tangent(n, t);
-      u.addScaledVector(t, -u.dot(t)).normalize().toArray(this.#sides, n * 3);
+      u.addScaledVector(t, -u.dot(t))
+        .normalize()
+        .toArray(this.#sides, n * 3);
     }
   }
 
@@ -60,7 +67,9 @@ export class Rail {
     const s = this.#sides;
     const k = x - n;
     const at = n * 3;
-    this.tangent(n, T).lerp(this.tangent(n + 1, W), k).normalize();
+    this.tangent(n, T)
+      .lerp(this.tangent(n + 1, W), k)
+      .normalize();
     U.fromArray(s, at).lerp(W.fromArray(s, at + 3), k);
     U.addScaledVector(T, -U.dot(T)).normalize();
     W.crossVectors(T, U);
@@ -92,9 +101,9 @@ export const DIMER = 0.66;
  * One dimer layer of a microtubule of radius 1 along z. Thirteen protofilaments; every turn climbs three
  * monomers, which is why a real microtubule has a seam.
  */
-function dimerRing(ctx: SceneContext, fine: boolean): BufferGeometry {
-  const around = PROTOFILAMENTS * (fine ? 6 : 3);
-  const along = fine ? 12 : 4;
+function dimerRing(ctx: SceneContext, detail: number): BufferGeometry {
+  const around = PROTOFILAMENTS * (detail + 2);
+  const along = detail * 2 + 2;
   const monomer = DIMER / 2;
   const surface = (i: number, j: number, out: Vector3) => {
     const pf = (i / around) * PROTOFILAMENTS;
@@ -102,7 +111,8 @@ function dimerRing(ctx: SceneContext, fine: boolean): BufferGeometry {
     const a = (pf - Math.floor(pf + 1e-6)) * 2 - 1;
     const b = (s - Math.floor(s + 1e-6)) * 2 - 1;
     // Rounded bumps with deep creases between protofilaments and shallow ones along them.
-    const bump = Math.sqrt(Math.max(0, 1 - a * a * 0.92)) * (0.55 + 0.45 * Math.sqrt(Math.max(0, 1 - b * b * 0.9)));
+    const bump =
+      Math.sqrt(Math.max(0, 1 - a * a * 0.92)) * (0.55 + 0.45 * Math.sqrt(Math.max(0, 1 - b * b * 0.9)));
     const angle = (i / around) * Math.PI * 2;
     const r = 0.78 + 0.22 * bump;
     return out.set(r * Math.cos(angle), r * Math.sin(angle), s * monomer + (3 * monomer * i) / around);
@@ -142,13 +152,13 @@ function dimerRing(ctx: SceneContext, fine: boolean): BufferGeometry {
   });
 }
 
-/** Microtubules along `rails`, whose step must be `DIMER * radius`. One mesh per rail, so each is culled. */
+/** Microtubules along `rails`, whose step must be `DIMER * radius`; `detail` 1 is enough far away. One mesh per rail, so each is culled. */
 export function createMicrotubules(
   ctx: SceneContext,
   rails: readonly Rail[],
-  options: { radius: number; color: Color; second: Color; edge: Color; fine?: boolean },
+  options: { radius: number; color: Color; second: Color; edge: Color; detail?: number },
 ): Mesh[] {
-  const ring = dimerRing(ctx, options.fine ?? true);
+  const ring = dimerRing(ctx, options.detail ?? 4);
   const p = new Vector3();
   const q = new Quaternion();
   return rails.map((rail) => {

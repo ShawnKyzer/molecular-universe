@@ -1,7 +1,14 @@
 import { BackSide, type BufferGeometry, Color, Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { SceneContext } from '../types';
-import { createMembrane } from './membrane';
-import { createInstances, createOrganicMaterial, foldedShape, fuse, Places, withPaint } from './organic';
+import {
+  ball,
+  createInstances,
+  createOrganicMaterial,
+  foldedShape,
+  fuse,
+  Places,
+  withPaint,
+} from './organic';
 import { buildTubes, type TubePath } from './tubes';
 
 export interface Nucleus {
@@ -30,14 +37,18 @@ export async function createNucleus(ctx: SceneContext, options: { radius?: numbe
   const home = new Vector3();
 
   // Every chromosome keeps to its own territory; a bead chain wanders around that centre.
-  const nucleolus = new Vector3(rng.range(-0.25, 0.25), rng.range(-0.2, 0.2), rng.range(0, 0.3)).multiplyScalar(R);
+  const nucleolus = new Vector3(
+    rng.range(-0.25, 0.25),
+    rng.range(-0.2, 0.2),
+    rng.range(0, 0.3),
+  ).multiplyScalar(R);
   const paths: TubePath[] = [];
   const territories = 34;
   for (let c = 0; c < territories; c++) {
     const z = 1 - (2 * (c + 0.5)) / territories;
     const a = c * 2.39996 + rng.range(-0.3, 0.3);
     const ring = Math.sqrt(1 - z * z);
-    home.set(ring * Math.cos(a), ring * Math.sin(a), z).multiplyScalar(R * rng.range(0.42, 0.72));
+    home.set(ring * Math.cos(a), ring * Math.sin(a), z).multiplyScalar(R * rng.range(0.45, 0.8));
     p.copy(home);
     d.set(rng.gaussian(), rng.gaussian(), rng.gaussian()).normalize();
     const points: number[] = [];
@@ -47,10 +58,15 @@ export async function createNucleus(ctx: SceneContext, options: { radius?: numbe
       d.x += rng.gaussian() * 0.36;
       d.y += rng.gaussian() * 0.36;
       d.z += rng.gaussian() * 0.36;
-      d.addScaledVector(p, -0.055 / R).addScaledVector(home, 0.055 / R).normalize();
+      d.addScaledVector(p, -0.055 / R)
+        .addScaledVector(home, 0.055 / R)
+        .normalize();
       const from = p.distanceTo(nucleolus);
-      if (from < R * 0.34) d.addScaledVector(p, 0.5 / from).addScaledVector(nucleolus, -0.5 / from).normalize();
-      if (p.length() > R * 0.82) d.addScaledVector(p, -0.4 / R).normalize();
+      if (from < R * 0.34)
+        d.addScaledVector(p, 0.5 / from)
+          .addScaledVector(nucleolus, -0.5 / from)
+          .normalize();
+      if (p.length() > R * 0.9) d.addScaledVector(p, -0.4 / R).normalize();
       p.addScaledVector(d, R * 0.0135);
       points.push(p.x, p.y, p.z);
       radii.push(R * (i % beads === 0 ? 0.0065 : 0.0118));
@@ -85,23 +101,22 @@ export async function createNucleus(ctx: SceneContext, options: { radius?: numbe
     ),
   );
 
-  const lumps = Array.from({ length: 13 }, () => ({
-    x: rng.gaussian() * 0.36,
-    y: rng.gaussian() * 0.36,
-    z: rng.gaussian() * 0.36,
-    r: rng.range(0.3, 0.55),
+  const lumps = Array.from({ length: 46 }, () => ({
+    x: rng.gaussian() * 0.42,
+    y: rng.gaussian() * 0.42,
+    z: rng.gaussian() * 0.42,
+    r: rng.range(0.14, 0.34),
     blend: rng.next(),
   }));
   const core = new Mesh(
-    await fuse(ctx, lumps, 0.075, 0.2),
+    await fuse(ctx, lumps, 0.07, 0.12),
     createOrganicMaterial(ctx, {
       color: new Color('#ff5fa8').lerp(palette.genetic, 0.45).multiplyScalar(0.55),
       second: palette.genetic.clone().multiplyScalar(0.7),
       edge: palette.text,
       glow: new Color('#ff5fa8').lerp(palette.genetic, 0.4),
-      glowStrength: 0.35,
-      gloss: 0.35,
-      bump: [5, 0.05],
+      glowStrength: 0.28,
+      gloss: 0.3,
     }),
   );
   core.position.copy(nucleolus);
@@ -147,45 +162,60 @@ place = on;`,
     }),
   );
 
-  const envelope = createMembrane(ctx, {
-    radius: R,
-    amplitude: 0,
-    detail: 40,
-    clarity: 0.1,
-    tint: palette.genetic.clone().multiplyScalar(0.9),
-    edge: palette.genetic.clone().lerp(palette.bond, 0.3),
-    shapePars: ENVELOPE,
-    shape: 'mu_envelope(d, uRadius, p, n);',
-  });
-  root.add(envelope.mesh);
-
-  // The far half of the envelope closes the view: the nucleoplasm is dense, not a window.
-  const wall = createMembrane(ctx, {
-    radius: R * 0.995,
-    amplitude: 0,
-    detail: 24,
-    tint: palette.genetic,
-    edge: palette.genetic,
-    shapePars: ENVELOPE,
-    shape: 'mu_envelope(d, uRadius, p, n);',
-    surface: `
-  float cloud = 0.5 + 0.5 * mu_snoise(vMuPosition * ${(3.2 / R).toFixed(3)});
-  float facing = clamp(dot(-n, v), 0.0, 1.0);
-  color = uTint * (0.012 + 0.03 * cloud) + uTint * pow(1.0 - facing, 3.0) * 0.3;
-  alpha = 1.0;`,
-  });
-  wall.mesh.material.side = BackSide;
-  wall.mesh.material.transparent = false;
-  wall.mesh.renderOrder = 0;
-  root.add(wall.mesh);
+  // A thin film: clear in front, dense and lit at the edge.
+  const sphere = ball(ctx, 40);
+  const ride = `
+vec3 on;
+vec3 up;
+mu_envelope(p, ${R.toFixed(3)}, on, up);
+p = on;
+n = up;`;
+  const envelope = new Mesh(
+    sphere,
+    createOrganicMaterial(ctx, {
+      color: palette.genetic.clone().multiplyScalar(0.8),
+      edge: palette.genetic.clone().lerp(palette.bond, 0.3).multiplyScalar(1.6),
+      opacity: 0.12,
+      gloss: 0.35,
+      bump: [9 / R, 0.02],
+      vertexPars: ENVELOPE,
+      deform: ride,
+    }),
+  );
+  envelope.renderOrder = 20;
+  // The far half closes the view: the nucleoplasm is dense, not a window.
+  const wall = new Mesh(
+    sphere,
+    createOrganicMaterial(ctx, {
+      color: palette.genetic,
+      vertexPars: ENVELOPE,
+      deform: ride,
+      finish: `
+  float murk = 0.5 + 0.5 * mu_snoise(vLocal * ${(3.2 / R).toFixed(3)});
+  color = uColor * (0.012 + 0.03 * murk + 0.3 * pow(1.0 - clamp(dot(-n, v), 0.0, 1.0), 3.0));`,
+    }),
+  );
+  wall.material.side = BackSide;
+  for (const mesh of [envelope, wall]) {
+    mesh.frustumCulled = false;
+    root.add(mesh);
+  }
   await ctx.yield();
 
   // Transcripts and regulators in the nucleoplasm.
   const free = new Places();
   for (let i = 0; i < 220; i++) {
-    p.set(rng.gaussian(), rng.gaussian(), rng.gaussian()).normalize().multiplyScalar(R * 0.86 * Math.cbrt(rng.next()));
+    p.set(rng.gaussian(), rng.gaussian(), rng.gaussian())
+      .normalize()
+      .multiplyScalar(R * 0.86 * Math.cbrt(rng.next()));
     if (p.distanceTo(nucleolus) < R * 0.3) continue;
-    free.add(p, R * rng.range(0.01, 0.022), turn, rng.pick([palette.bond, palette.reaction, palette.protein]), rng.next());
+    free.add(
+      p,
+      R * rng.range(0.01, 0.022),
+      turn,
+      rng.pick([palette.bond, palette.reaction, palette.protein]),
+      rng.next(),
+    );
   }
   root.add(
     createInstances(ctx, await foldedShape(ctx, 5, 0.22), free, {
@@ -195,6 +225,5 @@ place = on;`,
   );
   return { root, geometry: threads };
 }
-
 
 const UP = new Vector3(0, 1, 0);

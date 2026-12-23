@@ -1,6 +1,6 @@
 import { type BufferGeometry, Color, Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { SceneContext } from '../types';
-import { meshField, smax, smin } from './isosurface';
+import { length, meshField, smax, smin } from './isosurface';
 import {
   ball,
   createInstances,
@@ -19,7 +19,7 @@ export interface MitochondrionOptions {
   radius?: number;
   /** Cut open towards +z. Default true. */
   open?: boolean;
-  /** Mesh spacing relative to the radius; 0.027 resolves every fold at close range. */
+  /** Mesh spacing relative to the radius; 0.03 resolves every fold at close range. */
   detail?: number;
   /** ATP synthase, matrix granules and mitochondrial DNA. Default: same as `open`. */
   contents?: boolean;
@@ -43,28 +43,28 @@ export async function createMitochondrion(
 ): Promise<Mitochondrion> {
   const { palette } = ctx;
   const rng = ctx.rng.fork();
-  const length = options.length ?? 19;
+  const long = options.length ?? 19;
   const R = options.radius ?? 4.3;
   const open = options.open ?? true;
   const contents = options.contents ?? open;
-  const cell = R * (options.detail ?? 0.027);
+  const cell = R * (options.detail ?? 0.03);
 
   // The axis bends gently and the girth varies, as in living cells.
   const bend = rng.range(0.1, 0.17) * R * rng.sign();
   const phase = rng.range(0, 6);
-  const straight = length / 2 - R;
-  const axisY = (x: number) => bend * Math.cos((x / length) * 5.2);
+  const straight = long / 2 - R;
+  const axisY = (x: number) => bend * Math.cos((x / long) * 5.2);
   const girth = (x: number) => R * (1 + 0.045 * Math.sin((x / R) * 1.5 + phase));
 
   const wall = R * 0.032;
   const gap = R * 0.15;
-  const pitch = R * 0.25;
-  const thick = R * 0.05;
+  const pitch = R * 0.215;
+  const thick = R * 0.046;
   const outerCut = R * 0.46;
   const innerCut = R * 0.3;
   // Shelves end below the cut, so their rounded rims show instead of a flat section.
   const shelfTop = R * 0.12;
-  const count = Math.floor((length - R * 0.75) / pitch);
+  const count = Math.floor((long - R * 0.75) / pitch);
   const pocket = Math.floor(count * rng.range(0.34, 0.62));
   const shelves = Array.from({ length: count }, (_, i) => ({
     x: (i - (count - 1) / 2) * pitch + rng.range(-0.05, 0.05) * R,
@@ -79,12 +79,16 @@ export async function createMitochondrion(
   }));
   type Shelf = (typeof shelves)[number];
   const shelfX = (s: Shelf, y: number, z: number) =>
-    s.x + R * (0.07 * Math.sin((y / R) * 3.4 + s.a) + 0.05 * Math.sin((y / R) * 7.1 + s.b) + 0.05 * Math.sin((z / R) * 4.2 + s.b));
+    s.x +
+    R *
+      (0.07 * Math.sin((y / R) * 3.4 + s.a) +
+        0.05 * Math.sin((y / R) * 7.1 + s.b) +
+        0.05 * Math.sin((z / R) * 4.2 + s.b));
   const shelfEdge = (s: Shelf, z: number) => s.reach + R * 0.07 * Math.sin((z / R) * 5 + s.a);
 
   const body = (x: number, y: number, z: number) => {
     const over = Math.max(Math.abs(x) - straight, 0);
-    return Math.hypot(over, y - axisY(x), z) - girth(x);
+    return length(over, y - axisY(x), z) - girth(x);
   };
   const outer = (d: number, z: number, x: number) =>
     open
@@ -98,20 +102,21 @@ export async function createMitochondrion(
     const near = Math.round(x / pitch + (count - 1) / 2);
     for (let i = Math.max(0, near - 1); i <= Math.min(count - 1, near + 1); i++) {
       const s = shelves[i]!;
-      if (!s.present) continue;
+      // The shelf wanders at most 0.17 R from its place; too far away to matter?
+      if (!s.present || Math.abs(x - s.x) - 0.17 * R - thick > e + R * 0.09) continue;
       const beyond = Math.max(-(s.side * yy) - shelfEdge(s, z), z - s.top, depth, 0);
-      e = smin(e, Math.hypot(x - shelfX(s, yy, z), beyond) - thick, R * 0.09);
+      e = smin(e, length(x - shelfX(s, yy, z), beyond) - thick, R * 0.09);
     }
     return e;
   };
 
-  const extent = new Vector3(length / 2 + cell * 3, R * 1.06 + Math.abs(bend) + cell * 3, R * 1.06 + cell * 3);
+  const extent = new Vector3(long / 2 + cell * 3, R * 1.06 + Math.abs(bend) + cell * 3, R * 1.06 + cell * 3);
   const geometry = await meshField(ctx, {
     min: extent.clone().negate(),
     max: extent.clone().setZ(open ? outerCut + R * 0.04 + cell * 2 : extent.z),
     cell,
     slack: 1.35,
-    occlusion: R * 0.3,
+    occlusion: R * 0.42,
     field(x, y, z) {
       const d = body(x, y, z);
       return open ? Math.min(outer(d, z, x), inner(d, x, y, z)) : d;
@@ -129,10 +134,16 @@ export async function createMitochondrion(
     second: amber.clone().multiplyScalar(0.62),
     edge: palette.reaction.clone().lerp(palette.bond, 0.35),
     glow: new Color('#ff5a1f').lerp(palette.reaction, 0.2),
-    glowStrength: open ? 0.34 : 0,
+    glowStrength: open ? 0.17 : 0,
     neutral: 0.85,
     gloss: 0.75,
     bump: [9 / R, 0.022],
+    // Folds fall from bright gold rims into a dark red matrix, which makes the depth legible.
+    ...(open && {
+      surface: `
+float rise = smoothstep(${(-0.75 * R).toFixed(3)}, ${(0.12 * R).toFixed(3)}, vLocal.z);
+base *= mix(vec3(1.0), mix(vec3(0.24, 0.05, 0.07), vec3(1.35, 1.45, 1.5), rise * rise), paint.y);`,
+    }),
   });
   root.add(new Mesh(geometry, material));
   await ctx.yield();
@@ -174,16 +185,19 @@ export async function createMitochondrion(
       const wide = Math.sqrt(Math.max(0, (R * 0.72) ** 2 - Math.max(Math.abs(s.x) - straight, 0) ** 2));
       const free = -shelfEdge(s, s.top);
       for (let y = free + step * 0.5; y < wide - step; y += step) put(s, s.side * y, s.top, 0, 1);
-      for (let z = s.top - step; z > s.top - R * 0.5; z -= step) put(s, -s.side * shelfEdge(s, z), z, -s.side, 0);
+      for (let z = s.top - step; z > s.top - R * 0.5; z -= step)
+        put(s, -s.side * shelfEdge(s, z), z, -s.side, 0);
     }
     root.add(
       createInstances(ctx, motor, motors, {
         edge: palette.text,
-        gloss: 0.5,
+        gloss: 0.4,
         glow: palette.reaction,
-        glowStrength: 0.22,
+        glowStrength: 0.16,
+        neutral: 0.9,
         // The rotor turns; the shape is lopsided enough to show it.
         deform: `
+paint.y = 1.0;
 float spin = uTime * 1.6 * uMotion + phase * 6.283;
 float cs = cos(spin);
 float sn = sin(spin);
@@ -200,19 +214,27 @@ if (p.y > 0.75) {
     const shades = [
       palette.reaction.clone().multiplyScalar(0.6),
       amber.clone().lerp(palette.genetic, 0.25).multiplyScalar(0.7),
-      palette.protein.clone().multiplyScalar(0.55),
+      amber.clone().multiplyScalar(0.8),
     ];
     for (let i = 0; i < 420; i++) {
-      p.set(rng.range(-0.5, 0.5) * (length - R), rng.range(-0.7, 0.7) * R, rng.range(-0.6, 0.12) * R);
+      p.set(rng.range(-0.5, 0.5) * (long - R), rng.range(-0.7, 0.7) * R, rng.range(-0.6, 0.12) * R);
       p.y += axisY(p.x);
       const d = body(p.x, p.y, p.z);
       if (inner(d, p.x, p.y, p.z) < R * 0.04 || d > -gap - R * 0.06) continue;
-      grains.add(p, R * rng.range(0.012, 0.028), randomTurn(() => rng.next()), rng.pick(shades), rng.next());
+      grains.add(
+        p,
+        R * rng.range(0.012, 0.028),
+        randomTurn(() => rng.next()),
+        rng.pick(shades),
+        rng.next(),
+      );
     }
     root.add(
       createInstances(ctx, ball(ctx, 3), grains, {
         gloss: 0.4,
-        deform: `place += ${(R * 0.02).toFixed(4)} * uMotion * sin(uTime * vec3(0.7, 0.9, 0.6) + phase * vec3(40.0, 71.0, 93.0));`,
+        neutral: 0.9,
+        deform: `paint.y = 1.0;
+place += ${(R * 0.02).toFixed(4)} * uMotion * sin(uTime * vec3(0.7, 0.9, 0.6) + phase * vec3(40.0, 71.0, 93.0));`,
       }),
     );
 
@@ -229,7 +251,9 @@ if (p.y > 0.75) {
       for (let i = 0; i <= n; i++) {
         const a = (i / n) * Math.PI * 2;
         // A ring that winds around itself.
-        const w = size * (1 + 0.3 * Math.sin(a * 2 + k * 2) + 0.22 * Math.sin(a * 5 + k)) + size * 0.13 * Math.cos(a * 31);
+        const w =
+          size * (1 + 0.3 * Math.sin(a * 2 + k * 2) + 0.22 * Math.sin(a * 5 + k)) +
+          size * 0.13 * Math.cos(a * 31);
         points.push(
           cx + w * Math.cos(a) * 0.8 + size * 0.2 * Math.sin(a * 3),
           cy + w * Math.sin(a) * 1.5,

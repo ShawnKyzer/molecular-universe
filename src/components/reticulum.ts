@@ -1,6 +1,6 @@
 import { type BufferGeometry, Color, Group, Mesh, Quaternion, Vector3 } from 'three';
 import type { SceneContext } from '../types';
-import { meshField } from './isosurface';
+import { length, meshField } from './isosurface';
 import { createInstances, createOrganicMaterial, fuse, Places } from './organic';
 
 export interface Reticulum {
@@ -29,22 +29,26 @@ export async function createReticulum(ctx: SceneContext): Promise<Reticulum> {
   const turn = (hand * pitch) / (Math.PI * 2);
   const field = (x: number, y: number, z: number) => {
     const warp =
-      0.42 * Math.sin(x * 0.42 + a) + 0.34 * Math.sin(z * 0.62 + b + x * 0.2) + 0.12 * Math.sin(x * 1.1 + z * 0.9);
+      0.42 * Math.sin(x * 0.42 + a) +
+      0.34 * Math.sin(z * 0.62 + b + x * 0.2) +
+      0.12 * Math.sin(x * 1.1 + z * 0.9);
     const lift = y + warp + turn * (Math.atan2(z - z0, x - x0) - Math.atan2(z - z1, x - x1));
     const layer = Math.abs(lift - pitch * Math.round(lift / pitch));
     // Lower sheets reach further forward: a staircase that shows their tops.
-    const depth = (z + 0.62 * y) / 4.9;
+    const depth = (z + 0.4 * y) / 4.9;
     const ragged =
-      0.085 * Math.sin(x * 0.9 + y * 0.8 + c) + 0.07 * Math.sin(x * 1.7 - y * 1.3 + a) + 0.05 * Math.sin(z * 1.6 + y * 2 + b);
-    const edge = (Math.hypot(x / 9.6, Math.max(Math.abs(y) - 2.6, 0) / 3.4, depth) - 1 + ragged) * 4.6;
+      0.085 * Math.sin(x * 0.9 + y * 0.8 + c) +
+      0.07 * Math.sin(x * 1.7 - y * 1.3 + a) +
+      0.05 * Math.sin(z * 1.6 + y * 2 + b);
+    const edge = (length(x / 9.6, Math.max(Math.abs(y) - 2.6, 0) / 3.4, depth) - 1 + ragged) * 4.6;
     // Lips are a little swollen, like the real edges of cisternae.
     const swell = 0.09 * Math.exp(-((edge + 0.35) ** 2) * 5);
-    return Math.hypot(layer, Math.max(edge, 0)) - thick - swell;
+    return length(layer, Math.max(edge, 0)) - thick - swell;
   };
   const geometry = await meshField(ctx, {
     min: new Vector3(-11, -6.2, -9.5),
     max: new Vector3(11, 6.2, 9.5),
-    cell: 0.155,
+    cell: 0.17,
     slack: 1.5,
     occlusion: 1.5,
     field,
@@ -104,7 +108,10 @@ export async function createReticulum(ctx: SceneContext): Promise<Reticulum> {
     if (Math.sin(p.x * 0.9 + c) * Math.sin(p.z * 1.1 + a) + 0.75 < rng.next()) continue;
     const cell = 0.48;
     const key =
-      Math.round(p.x / cell) + 64 + (Math.round(p.y / cell) + 64) * 128 + (Math.round(p.z / cell) + 64) * 16384;
+      Math.round(p.x / cell) +
+      64 +
+      (Math.round(p.y / cell) + 64) * 128 +
+      (Math.round(p.z / cell) + 64) * 16384;
     if (taken.has(key)) continue;
     taken.add(key);
     q.setFromUnitVectors(UP, n).multiply(spin.setFromAxisAngle(UP, rng.range(0, 6.28)));

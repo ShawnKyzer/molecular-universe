@@ -1,16 +1,9 @@
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  Group,
-  Mesh,
-  Quaternion,
-  Vector3,
-} from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { scaled } from '../engine/context';
+import type { Rng } from '../engine/rng';
 import type { SceneContext } from '../types';
-import { ball, createInstances, createOrganicMaterial, fuse, type Lump, Places, withPaint } from './organic';
+import { ball, createInstances, fuse, type Lump, Places, withPaint } from './organic';
 import { buildTubes, type TubePath } from './tubes';
 
 export interface Bilayer {
@@ -24,6 +17,28 @@ const FLOAT = /* glsl */ `
 float mu_swell(vec2 p) {
   return uMotion * (0.2 * sin(p.x * 0.33 + uTime * 0.42) + 0.16 * sin(p.y * 0.47 - p.x * 0.21 + uTime * 0.35));
 }`;
+
+/** Small domains on the surface of large ones, so a protein looks folded and not blown up. */
+function folded(rng: Rng, lumps: readonly Lump[]): Lump[] {
+  const out: Lump[] = [];
+  for (const lump of lumps) {
+    out.push({ ...lump, r: lump.r * 0.84 });
+    for (let i = 0; i < 5; i++) {
+      const y = rng.range(-1, 1);
+      const a = rng.range(0, Math.PI * 2);
+      const c = Math.sqrt(1 - y * y);
+      const off = lump.r * 0.8;
+      out.push({
+        x: lump.x + Math.cos(a) * c * off,
+        y: lump.y + y * off,
+        z: lump.z + Math.sin(a) * c * off,
+        r: lump.r * rng.range(0.26, 0.42),
+        blend: Math.min(1, (lump.blend ?? 0) + rng.range(-0.1, 0.35)),
+      });
+    }
+  }
+  return out;
+}
 
 /** Head group and two tails of one lipid, head at y = 0, tails down to y = -`reach`. */
 function lipid(ctx: SceneContext, reach: number): BufferGeometry {
@@ -75,7 +90,7 @@ export async function createBilayer(ctx: SceneContext): Promise<Bilayer> {
   const height = (x: number, z: number) =>
     0.55 * Math.sin(x * 0.2 + a) + 0.3 * Math.sin(z * 0.45 + a * 2) - 0.012 * x * x * 0.6;
   const rim = (x: number, z: number) =>
-    Math.hypot(x / wide, z / deep) ** 1 +
+    Math.hypot(x / wide, z / deep) +
     0.05 * Math.sin(x * 0.8 + a) +
     0.04 * Math.sin(z * 1.4 + x * 0.5) +
     0.025 * Math.sin(x * 2.3 + z);
@@ -119,9 +134,9 @@ export async function createBilayer(ctx: SceneContext): Promise<Bilayer> {
         if (leaflet < 0) turn.premultiply(flip);
         const tone = rng.range(0.8, 1.12);
         // A few signalling lipids carry gold heads.
-        if (rng.next() < 0.018) shade.set(1.9, 1.05, 0.35);
+        if (rng.next() < 0.018) shade.setRGB(2, 1, 1);
         else shade.setRGB(tone, tone, tone);
-        places.add(p, Math.max(1, size), turn, shade, rng.next());
+        places.add(p, size, turn, shade, rng.next());
         if (rng.next() < 0.3) points.push(p.x, p.y, p.z);
       }
       if (row % 6 === 0) await ctx.yield();
@@ -129,21 +144,27 @@ export async function createBilayer(ctx: SceneContext): Promise<Bilayer> {
   }
   root.add(
     createInstances(ctx, lipid(ctx, reach), places, {
-      color: palette.cell.clone().lerp(palette.bond, 0.55).multiplyScalar(0.62),
-      second: palette.text.clone().lerp(palette.bond, 0.35).multiplyScalar(0.42),
+      color: palette.cell.clone().lerp(palette.bond, 0.6).multiplyScalar(0.5),
+      second: palette.text.clone().lerp(palette.bond, 0.3).multiplyScalar(0.62),
       edge: palette.bond.clone().lerp(palette.text, 0.3),
       glow: palette.bond,
       glowStrength: 0.1,
       gloss: 0.75,
       margin: 1,
       vertexPars: FLOAT,
+      uniforms: { uSignal: { value: palette.reaction.clone().multiplyScalar(0.8) } },
+      surfacePars: 'uniform vec3 uSignal;',
+      surface: 'if (vTint.r > 1.5 && paint.y < 0.5) base = uSignal;',
       deform: `
 // Tails whip more towards the middle of the sheet; heads only bob.
 float down = clamp(-p.y / ${reach.toFixed(2)}, 0.0, 1.0);
 float side = sign(p.x) * (1.0 - step(0.5, 1.0 - paint.y));
 vec2 sway = vec2(sin(uTime * 1.7 + phase * 40.0 + side * 1.3 + down * 3.0), cos(uTime * 1.3 + phase * 71.0 + side * 2.1 + down * 2.4));
 p.xz += sway * 0.1 * down * down * (0.35 + 0.65 * uMotion);
-place.y += mu_swell(place.xz) + 0.05 * uMotion * sin(uTime * 1.1 + phase * 60.0);`,
+// Density changes lateral spacing, not membrane thickness. Cancel the instance scale along the tails.
+p.y /= size;
+n.y *= size;
+place.y += mu_swell(place.xz) + 0.05 * (1.0 - down) * uMotion * sin(uTime * 1.1 + phase * 60.0);`,
     }),
   );
   await ctx.yield();
@@ -188,7 +209,13 @@ place.y += mu_swell(place.xz) + 0.05 * uMotion * sin(uTime * 1.1 + phase * 60.0)
     { x: 0.32, y: 2.9, z: -0.05, r: 0.5, blend: 1 },
     { x: -0.32, y: 3.2, z: 0.1, r: 0.42, blend: 1 },
   ];
-  const chains: TubePath[] = [];
+  const sugars = new Places();
+  const sweet = [
+    palette.cell.clone().multiplyScalar(0.55),
+    palette.cell.clone().lerp(palette.text, 0.5).multiplyScalar(0.6),
+    palette.reaction.clone().multiplyScalar(0.55),
+  ];
+  const fork = new Vector3();
   const direction = new Vector3();
   for (const [kind, lumps] of [channel, transporter, receptor].entries()) {
     const own = new Places();
@@ -201,49 +228,46 @@ place.y += mu_swell(place.xz) + 0.05 * uMotion * sin(uTime * 1.1 + phase * 60.0)
       // Sugar chains branch from the outer domains.
       const top = [2.5, 1.6, 3.3][kind]!;
       for (let k = 0; k < (kind === 1 ? 1 : 3); k++) {
-        const points: number[] = [];
-        const radii: number[] = [];
         const q = rng.range(0, 6.28);
-        const at = new Vector3(o.x + Math.cos(q) * 0.45, p.y + top - 0.25, o.z + Math.sin(q) * 0.45);
+        const at = new Vector3(o.x + Math.cos(q) * 0.45, p.y + top - 0.2, o.z + Math.sin(q) * 0.45);
         direction.set(Math.cos(q) * 0.6, 1, Math.sin(q) * 0.6).normalize();
-        for (let i = 0; i < 13; i++) {
-          points.push(at.x, at.y, at.z);
-          radii.push(i % 2 ? 0.105 : 0.05);
-          direction.x += rng.gaussian() * 0.22;
-          direction.z += rng.gaussian() * 0.22;
-          at.addScaledVector(direction.normalize(), 0.1);
+        for (let i = 0; i < 12; i++) {
+          // Two antennae after a common stem.
+          if (i === 5) fork.copy(at);
+          if (i === 9) {
+            at.copy(fork);
+            direction.set(-direction.x - 0.3, 0.8, -direction.z + 0.3);
+          }
+          sugars.add(at, rng.range(0.075, 0.105), turn, rng.pick(sweet), rng.next());
+          direction.x += rng.gaussian() * 0.25;
+          direction.z += rng.gaussian() * 0.25;
+          at.addScaledVector(direction.normalize(), 0.16);
         }
-        chains.push({ points, radii });
       }
     }
     if (own.count === 0) continue;
     root.add(
-      createInstances(ctx, await fuse(ctx, lumps, 0.135, 0.22), own, {
+      createInstances(ctx, await fuse(ctx, folded(rng, lumps), 0.115, 0.13), own, {
         color: palette.protein.clone().multiplyScalar(0.62),
         second: palette.protein.clone().lerp(palette.bond, 0.4).multiplyScalar(0.72),
         edge: palette.bond.clone().lerp(palette.text, 0.3),
         glow: palette.protein,
         glowStrength: 0.12,
         gloss: 0.55,
-        bump: [3.2, 0.035],
         margin: 1,
         vertexPars: FLOAT,
         deform: 'place.y += mu_swell(place.xz);',
       }),
     );
   }
-  const sugar = ctx.track.add(withPaint(buildTubes(chains, 7)));
   root.add(
-    new Mesh(
-      sugar,
-      createOrganicMaterial(ctx, {
-        color: palette.cell.clone().multiplyScalar(0.7),
-        edge: palette.text,
-        gloss: 0.5,
-        vertexPars: FLOAT,
-        deform: 'p.y += mu_swell(p.xz);',
-      }),
-    ),
+    createInstances(ctx, ball(ctx, 3), sugars, {
+      edge: palette.text,
+      gloss: 0.5,
+      margin: 1,
+      vertexPars: FLOAT,
+      deform: 'place.y += mu_swell(place.xz);',
+    }),
   );
   return { root, points: new Float32Array(points) };
 }

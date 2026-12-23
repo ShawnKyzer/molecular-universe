@@ -5,7 +5,7 @@ import {
   Color,
   Group,
   Mesh,
-  MeshPhysicalMaterial,
+  type Matrix4,
   type Object3D,
   PlaneGeometry,
   Quaternion,
@@ -28,14 +28,15 @@ import {
   randomTurn,
   withPaint,
 } from '../components/organic';
-import { createDrifters, createParticles } from '../components/particles';
+import { createParticles } from '../components/particles';
 import { createReticulum } from '../components/reticulum';
 import { buildTubes } from '../components/tubes';
+import { scaled } from '../engine/context';
 import { ramp } from '../engine/ease';
 import { lighting } from '../engine/light-presets';
 import { createShaderMaterial } from '../engine/materials';
 import type { SceneContext, SceneModule } from '../types';
-import { Journey, type Stop } from './cell-journey';
+import { Journey, LAP, layoutStops } from './cell-journey';
 
 interface Station {
   name: 'bilayer' | 'cytoskeleton' | 'mitochondrion' | 'reticulum' | 'golgi' | 'nucleus';
@@ -44,26 +45,20 @@ interface Station {
   points(n: number, next: () => number): Float32Array;
   /** Extra tilt towards the camera. */
   tilt: number;
+  /** Turn away from a frontal view, to either side. */
+  turn: number;
+  /** Distance behind the flight plane. */
+  depth: number;
   front: number;
   /** Colour of the light that hangs in the cytosol behind it. */
   haze: Color;
 }
 
-/** Slots clockwise on two decks. */
-const SLOTS = [
-  [-33, 12.5],
-  [0, 13.5],
-  [33, 12.5],
-  [33, -12.5],
-  [0, -13.5],
-  [-33, -12.5],
-] as const;
-
 /** A flight through the cytoplasm past six organelles. */
 export const cell: SceneModule = {
   id: 'cell',
   title: 'Inside the Human Cell',
-  seconds: 60,
+  seconds: LAP,
   freeCamera: true,
   lighting: lighting({
     key: '#f2f7ff',
@@ -86,7 +81,8 @@ export const cell: SceneModule = {
       await createNucleus(ctx, { radius: 8.6 }),
     ];
     const traffic = await createTraffic(ctx);
-    const mesh = (geometry: BufferGeometry) => (n: number, next: () => number) => pickVertices(geometry, n, next);
+    const mesh = (geometry: BufferGeometry) => (n: number, next: () => number) =>
+      pickVertices(geometry, n, next);
     const stations: Station[] = rng.shuffle([
       {
         name: 'bilayer',
@@ -100,6 +96,8 @@ export const cell: SceneModule = {
           return out;
         },
         tilt: 0.42,
+        turn: 0.15,
+        depth: 13,
         front: 4,
         haze: palette.bond,
       },
@@ -108,6 +106,8 @@ export const cell: SceneModule = {
         root: traffic.root,
         points: traffic.points,
         tilt: 0,
+        turn: 0,
+        depth: 15,
         front: 1,
         haze: palette.protein,
       },
@@ -115,48 +115,64 @@ export const cell: SceneModule = {
         name: 'mitochondrion',
         root: mitochondrion.root,
         points: mitochondrion.points,
-        tilt: 0.2,
+        tilt: 0.34,
+        turn: 0.42,
+        depth: 12.5,
         front: 1.2,
-        haze: new Color('#ff8a3a'),
+        haze: palette.protein,
       },
       {
         name: 'reticulum',
         root: reticulum.root,
         points: mesh(reticulum.geometry),
-        tilt: 0.42,
+        tilt: 0.27,
+        turn: 0.25,
+        depth: 13.5,
         front: 3.5,
         haze: palette.cell,
       },
-      { name: 'golgi', root: golgi.root, points: mesh(golgi.geometry), tilt: 0.34, front: 4, haze: palette.bond },
+      {
+        name: 'golgi',
+        root: golgi.root,
+        points: mesh(golgi.geometry),
+        tilt: 0.34,
+        turn: 0.2,
+        depth: 13,
+        front: 4,
+        haze: palette.bond,
+      },
       {
         name: 'nucleus',
         root: nucleus.root,
         points: mesh(nucleus.geometry),
         tilt: 0,
+        turn: 0,
+        depth: 18,
         front: 7.4,
         haze: palette.genetic,
       },
     ] satisfies Station[]);
 
-    // One lap visits the slots in order, either way round, from a random one.
-    const direction = rng.sign();
-    const first = rng.int(SLOTS.length);
-    const stops: Stop[] = stations.map((station, i) => {
-      const [x, y] = SLOTS[(first + direction * i + SLOTS.length) % SLOTS.length]!;
-      const deep = station.name === 'nucleus' ? -18 : station.name === 'cytoskeleton' ? -15 : -13;
-      const center = new Vector3(x + rng.range(-1.5, 1.5), y + rng.range(-1, 1), deep + rng.range(-1, 1));
-      const view = new Vector3(x * 0.66 + rng.range(-1.5, 1.5), y * 0.6 + rng.range(-1, 1), 10.5 + rng.range(-1, 1));
+    const stops = layoutStops(rng, stations);
+    for (const [i, station] of stations.entries()) {
+      const { center, view } = stops[i]!;
       station.root.position.copy(center);
       station.root.lookAt(view.x, center.y, view.z);
+      station.root.rotateY(station.turn * rng.sign());
       station.root.rotateX(station.tilt + rng.range(-0.06, 0.06));
       station.root.rotateZ(rng.range(-0.16, 0.16));
       root.add(station.root, createHaze(ctx, center, station.haze));
-      return { center, view, front: station.front };
-    });
+    }
     const journey = new Journey(stops, rng.fork());
     await ctx.yield();
+    root.add(traffic.roads);
     root.updateMatrixWorld(true);
-    await addCytoplasm(ctx, root);
+    const solid = new Obstacles();
+    for (const { center } of stops) solid.stations.push(center);
+    const track = stations.find((station) => station.name === 'cytoskeleton')!.root;
+    for (const rail of traffic.lanes) solid.addRail(rail, 0.95, track.matrix);
+    for (const rail of traffic.highways) solid.addRail(rail, 0.95);
+    await addCytoplasm(ctx, root, solid);
 
     // The last time the camera was placed; its speed setting may differ from that of the scene.
     let gazeTime = 0;
@@ -187,6 +203,43 @@ export const cell: SceneModule = {
     };
   },
 };
+
+/** What free bodies must not touch: the stations, the tracks and each other. */
+class Obstacles {
+  readonly stations: Vector3[] = [];
+  /** xyz and radius. */
+  readonly #balls: number[] = [];
+
+  addRail(rail: Rail, radius: number, matrix?: Matrix4): void {
+    const p = new Vector3();
+    for (let i = 0; i < rail.count; i += 3) {
+      rail.point(i, p);
+      if (matrix) p.applyMatrix4(matrix);
+      this.#balls.push(p.x, p.y, p.z, radius);
+    }
+  }
+
+  /** Claims the place if a ball of `radius` fits there. */
+  claim(p: Vector3, radius: number): boolean {
+    for (const c of this.stations) {
+      if (
+        Math.hypot((p.x - c.x) / (13 + radius), (p.y - c.y) / (8.8 + radius), (p.z - c.z) / (9.5 + radius)) <
+        1
+      )
+        return false;
+    }
+    const balls = this.#balls;
+    for (let i = 0; i < balls.length; i += 4) {
+      const x = balls[i]! - p.x;
+      const y = balls[i + 1]! - p.y;
+      const z = balls[i + 2]! - p.z;
+      const reach = balls[i + 3]! + radius;
+      if (x * x + y * y + z * z < reach * reach) return false;
+    }
+    balls.push(p.x, p.y, p.z, radius);
+    return true;
+  }
+}
 
 /** Soft coloured light in the fluid behind a station. It never writes depth and stays far below white. */
 function createHaze(ctx: SceneContext, center: Vector3, color: Color): Object3D {
@@ -245,22 +298,23 @@ async function createTraffic(ctx: SceneContext) {
   ].map(
     ({ y, z, lean }, i) =>
       new Rail((k, out) => {
-        const x = (k - 0.5) * 62;
+        const x = (k - 0.5) * 92;
         return out.set(
           x,
           y + x * (slope + lean) + 0.7 * Math.sin(x * 0.09 + phase + i),
-          z - 0.05 * Math.max(0, Math.abs(x) - 7) ** 2 + 0.9 * Math.sin(x * 0.07 + i * 2 + phase),
+          z -
+            1.25 * (Math.hypot(Math.max(0, Math.abs(x) - 8), 18) - 18) +
+            0.9 * Math.sin(x * 0.07 + i * 2 + phase),
         );
       }, DIMER * radius),
   );
-  root.add(
-    ...createMicrotubules(ctx, lanes, {
-      radius,
-      color: palette.protein.clone().multiplyScalar(0.6),
-      second: palette.protein.clone().lerp(palette.bond, 0.3).multiplyScalar(0.6),
-      edge: palette.bond.clone().lerp(palette.text, 0.35),
-    }),
-  );
+  const tubulin = {
+    radius,
+    color: palette.protein.clone().lerp(palette.text, 0.08).multiplyScalar(0.5),
+    second: palette.protein.clone().lerp(palette.bond, 0.42).multiplyScalar(0.52),
+    edge: palette.bond.clone().lerp(palette.text, 0.4),
+  };
+  root.add(...createMicrotubules(ctx, lanes, tubulin));
   await ctx.yield();
 
   const threads = Array.from({ length: 11 }, (_, i) => {
@@ -269,7 +323,12 @@ async function createTraffic(ctx: SceneContext) {
     const lean = -slope * 2.2 + rng.range(-0.25, 0.25);
     const wave = rng.range(0, 6);
     return new Rail(
-      (k, out) => out.set((k - 0.5) * 44, y + (k - 0.5) * 44 * lean + 0.8 * Math.sin(k * 7 + wave), z + 1.5 * Math.sin(k * 5 + wave)),
+      (k, out) =>
+        out.set(
+          (k - 0.5) * 44,
+          y + (k - 0.5) * 44 * lean + 0.8 * Math.sin(k * 7 + wave),
+          z + 1.5 * Math.sin(k * 5 + wave),
+        ),
       0.2,
     );
   });
@@ -280,6 +339,24 @@ async function createTraffic(ctx: SceneContext) {
       edge: palette.bond,
     }),
   );
+  await ctx.yield();
+
+  // Main roads between the two decks, in the space of the scene.
+  const roads = new Group();
+  const highways = [-1, 0, 1].map((side) => {
+    const lean = rng.range(-0.05, 0.05);
+    const wave = rng.range(0, 6);
+    return new Rail(
+      (k, out) =>
+        out.set(
+          (k - 0.5) * 170,
+          side * 3.4 + (k - 0.5) * 170 * lean + 1.3 * Math.sin(k * 9 + wave),
+          -21 - 4 * side * side + 2 * Math.sin(k * 11 + wave),
+        ),
+      DIMER * radius,
+    );
+  });
+  roads.add(...createMicrotubules(ctx, highways, { ...tubulin, detail: 2 }));
   await ctx.yield();
 
   // One vesicle per motor: membrane shell, cargo, coiled stalk and two walking heads.
@@ -328,12 +405,21 @@ p += n * wob.w * 0.035 * uMotion;`,
     glowStrength: 0.15,
   });
   const riders = [
-    { lane: 0, start: 0.42, speed: 0.75, size: 1.75, angle: 0 },
-    { lane: 1, start: 0.2, speed: -0.6, size: 1.35, angle: 0.2 },
-    { lane: 1, start: 0.75, speed: -0.6, size: 1.1, angle: -0.3 },
-    { lane: 0, start: 0.05, speed: 0.75, size: 1.2, angle: 0.3 },
-    { lane: 3, start: 0.5, speed: 0.68, size: 1.3, angle: 0.1 },
-    { lane: 2, start: 0.55, speed: 0.5, size: 1.4, angle: 0 },
+    { rail: lanes[0]!, start: 0.44, speed: 0.75, size: 1.75, angle: 0 },
+    { rail: lanes[1]!, start: 0.3, speed: -0.6, size: 1.35, angle: 0.2 },
+    { rail: lanes[1]!, start: 0.68, speed: -0.6, size: 1.1, angle: -0.3 },
+    { rail: lanes[0]!, start: 0.2, speed: 0.75, size: 1.2, angle: 0.3 },
+    { rail: lanes[3]!, start: 0.5, speed: 0.68, size: 1.3, angle: 0.1 },
+    { rail: lanes[2]!, start: 0.55, speed: 0.5, size: 1.4, angle: 0 },
+    ...highways.flatMap((rail, i) =>
+      [0.18, 0.36, 0.52, 0.7, 0.86].map((at) => ({
+        rail,
+        start: at + rng.range(-0.05, 0.05),
+        speed: (i === 1 ? -1 : 1) * 0.7,
+        size: rng.range(1, 1.7),
+        angle: rng.range(-0.3, 0.3),
+      })),
+    ),
   ].map((spec) => {
     const group = new Group();
     const shell = new Mesh(shellShape, shellMaterial);
@@ -356,11 +442,9 @@ p += n * wob.w * 0.035 * uMotion;`,
     const heads = [new Mesh(headShape, motorMaterial), new Mesh(headShape, motorMaterial)] as const;
     for (const head of heads) head.scale.setScalar(0.42);
     group.add(...heads);
-    root.add(group);
-    // Kinesins walk on top; phase in steps.
-    const rail = lanes[spec.lane]!;
-    // The rail frame starts its angle from the side vector, which points up.
-    return { ...spec, group, heads, rail, start: spec.start * rail.length };
+    (highways.includes(spec.rail) ? roads : root).add(group);
+    // The rail frame starts its angle from the side vector, which points up: kinesins walk on top.
+    return { ...spec, group, heads, start: spec.start * spec.rail.length };
   });
 
   const position = new Vector3();
@@ -381,7 +465,11 @@ p += n * wob.w * 0.035 * uMotion;`,
         const k = stride + i / 2;
         const cycle = k - Math.floor(k);
         const swing = ramp(cycle, 0.5, 1);
-        head.position.set((i ? 1 : -1) * 0.16, 0.26 + 0.3 * Math.sin(Math.PI * swing), (swing - cycle) * 2 * stepLength + 0.3);
+        head.position.set(
+          (i ? 1 : -1) * 0.16,
+          0.26 + 0.3 * Math.sin(Math.PI * swing),
+          (swing - cycle) * 2 * stepLength + 0.3,
+        );
       }
       group.rotateZ(0.09 * motion * Math.sin(t * 0.7 + size * 9));
     }
@@ -391,6 +479,9 @@ p += n * wob.w * 0.035 * uMotion;`,
   const p = new Vector3();
   return {
     root,
+    roads,
+    lanes,
+    highways,
     update,
     points(n: number, next: () => number): Float32Array {
       const out = new Float32Array(n * 3);
@@ -405,7 +496,7 @@ p += n * wob.w * 0.035 * uMotion;`,
 }
 
 /** Everything between and behind the stations. */
-async function addCytoplasm(ctx: SceneContext, root: Group): Promise<void> {
+async function addCytoplasm(ctx: SceneContext, root: Group, solid: Obstacles): Promise<void> {
   const { palette } = ctx;
   const rng = ctx.rng.fork();
   const next = () => rng.next();
@@ -420,7 +511,12 @@ async function addCytoplasm(ctx: SceneContext, root: Group): Promise<void> {
     const lean = rng.range(-0.35, 0.35);
     const wave = rng.range(0, 6);
     return new Rail(
-      (k, out) => out.set((k - 0.5) * 230, y + (k - 0.5) * 230 * lean + 3 * Math.sin(k * 8 + wave), z + 4 * Math.sin(k * 7 + wave * 2)),
+      (k, out) =>
+        out.set(
+          (k - 0.5) * 230,
+          y + (k - 0.5) * 230 * lean + 3 * Math.sin(k * 8 + wave),
+          z + 4 * Math.sin(k * 7 + wave * 2),
+        ),
       DIMER * farRadius,
     );
   });
@@ -430,23 +526,26 @@ async function addCytoplasm(ctx: SceneContext, root: Group): Promise<void> {
       color: palette.protein.clone().multiplyScalar(0.4),
       second: palette.protein.clone().lerp(palette.bond, 0.2).multiplyScalar(0.4),
       edge: palette.bond,
-      fine: false,
+      detail: 1,
     }),
   );
+  for (const rail of rails) solid.addRail(rail, farRadius);
   await ctx.yield();
 
   // Distant whole mitochondria.
   const small = await createMitochondrion(ctx, { length: 11, radius: 2.4, open: false, detail: 0.09 });
   const distant = new Places();
-  for (let i = 0; i < 11; i++) {
+  for (let i = 0; i < 26 && distant.count < 11; i++) {
     p.set(rng.range(-70, 70), rng.range(-34, 34), rng.range(-66, -42));
     const turn = randomTurn(next);
-    distant.add(p, rng.range(0.8, 1.7), turn, new Color(1, 1, 1), next());
+    const size = rng.range(0.8, 1.7);
+    if (!solid.claim(p, size * 4)) continue;
+    distant.add(p, size, turn, new Color(1, 1, 1), next());
   }
   root.add(
     createInstances(ctx, small.geometry, distant, {
       color: palette.cell.clone().lerp(palette.bond, 0.4).multiplyScalar(0.2),
-      second: new Color('#ff8a3a').multiplyScalar(0.55),
+      second: new Color('#ff8a3a').multiplyScalar(0.24),
       edge: palette.cell.clone().lerp(palette.bond, 0.4),
       gloss: 0.5,
       neutral: 0.8,
@@ -454,7 +553,7 @@ async function addCytoplasm(ctx: SceneContext, root: Group): Promise<void> {
       // Cristae glow through the skin as warm bands.
       surface: `
 float bands = sin(vLocal.x * 7.5 + 1.6 * mu_snoise(vLocal * 0.9) + sin(vLocal.y * 2.0));
-paint.y = smoothstep(-0.5, 0.9, bands) * (0.35 + 0.65 * smoothstep(0.1, 0.9, dot(n, v)));
+paint.y = smoothstep(-0.9, 1.0, bands) * (0.35 + 0.65 * smoothstep(0.1, 0.9, dot(n, v)));
 base = mix(uColor, uSecond, paint.y) * vTint;`,
     }),
   );
@@ -471,16 +570,23 @@ base = mix(uColor, uSecond, paint.y) * vTint;`,
   ];
   const place = (z: number, size: number) => {
     p.set(rng.range(-62, 62), rng.range(-30, 30), z);
-    for (const [x, y] of SLOTS) if (z > -26 && Math.hypot((p.x - x) / 13, (p.y - y) / 8.5) < 1) return;
+    if (!solid.claim(p, size + 0.4)) return;
     const turn = randomTurn(next);
     const phase = next();
     bodies.add(p, size, turn, rng.pick(tones).clone().multiplyScalar(0.8), phase);
-    cores.add(p, size * rng.range(0.3, 0.55), turn, rng.pick([palette.reaction, palette.genetic, palette.cell]).clone().multiplyScalar(0.6), phase);
+    cores.add(
+      p,
+      size * rng.range(0.3, 0.55),
+      turn,
+      rng.pick([palette.reaction, palette.genetic, palette.cell]).clone().multiplyScalar(0.6),
+      phase,
+    );
   };
-  for (let i = 0; i < 46; i++) place(rng.range(-26, -9), rng.range(0.4, 1.25));
-  for (let i = 0; i < 70; i++) place(rng.range(-60, -27), rng.range(0.7, 2.6));
-  const sway = 'place += 0.6 * uMotion * sin(uTime * vec3(0.17, 0.21, 0.13) + phase * vec3(40.0, 71.0, 93.0));';
-  const skins = createInstances(ctx, ball(ctx, 14), bodies, {
+  for (let i = 0; i < 64; i++) place(rng.range(-26, -9), rng.range(0.4, 1.25));
+  for (let i = 0; i < 110; i++) place(rng.range(-60, -27), rng.range(0.7, 2.6));
+  const sway =
+    'place += 0.6 * uMotion * sin(uTime * vec3(0.17, 0.21, 0.13) + phase * vec3(40.0, 71.0, 93.0));';
+  const skins = createInstances(ctx, ball(ctx, 10), bodies, {
     opacity: 0.34,
     edge: palette.text,
     gloss: 0.8,
@@ -497,31 +603,44 @@ base = mix(uColor, uSecond, paint.y) * vTint;`,
   );
   await ctx.yield();
 
-  // Crowded macromolecules. Close ones shrink before they reach the lens.
-  const shapes = [await foldedShape(ctx, 8, 0.2), await foldedShape(ctx, 12, 0.2)];
-  const crowd = [
-    { count: 900, size: [0.16, 0.42], box: new Vector3(110, 62, 60), z: -20 },
-    { count: 420, size: [0.6, 1.5], box: new Vector3(170, 84, 50), z: -56 },
-  ] as const;
+  // Crowded macromolecules, each on its own small orbit, so none ever swims through an organelle.
   const hues = [
-    palette.protein.clone().multiplyScalar(0.55),
-    palette.protein.clone().lerp(palette.bond, 0.5).multiplyScalar(0.5),
-    palette.genetic.clone().multiplyScalar(0.4),
-    palette.cell.clone().lerp(palette.bond, 0.5).multiplyScalar(0.4),
-    palette.reaction.clone().multiplyScalar(0.3),
+    palette.protein.clone().multiplyScalar(0.8),
+    palette.protein.clone().lerp(palette.bond, 0.5).multiplyScalar(0.7),
+    palette.genetic.clone().multiplyScalar(0.6),
+    palette.cell.clone().lerp(palette.bond, 0.5).multiplyScalar(0.55),
+    palette.reaction.clone().multiplyScalar(0.45),
   ];
-  for (const [i, layer] of crowd.entries()) {
-    const drifters = createDrifters(ctx, shapes[i]!, {
-      count: layer.count,
-      box: layer.box,
-      size: layer.size,
-      colors: hues,
-      spin: 0.3,
-      material: new MeshPhysicalMaterial({ roughness: 0.5 }),
-    });
-    drifters.position.z = layer.z;
-    root.add(drifters);
-    await ctx.yield();
+  const crowd = [
+    { count: 1100, small: 0.16, large: 0.42, x: 56, y: 31, near: 3, far: -42, lumps: 8 },
+    { count: 420, small: 0.6, large: 1.5, x: 82, y: 42, near: -32, far: -78, lumps: 12 },
+  ];
+  for (const layer of crowd) {
+    const free = new Places();
+    const count = scaled(ctx, layer.count);
+    for (let i = 0; i < count; i++) {
+      p.set(rng.range(-layer.x, layer.x), rng.range(-layer.y, layer.y), rng.range(layer.far, layer.near));
+      const size = rng.range(layer.small, layer.large);
+      const turn = randomTurn(next);
+      const hue = rng.pick(hues);
+      const phase = next();
+      if (solid.claim(p, size + 0.5)) free.add(p, size, turn, hue, phase);
+      if (i % 40 === 39) await ctx.yield();
+    }
+    root.add(
+      createInstances(ctx, await foldedShape(ctx, layer.lumps, 0.27), free, {
+        edge: palette.text,
+        gloss: 0.4,
+        margin: 1,
+        deform: `
+place += 0.7 * uMotion * sin(uTime * vec3(0.13, 0.17, 0.11) + phase * vec3(40.0, 71.0, 93.0));
+float spin = uTime * 0.3 * (phase - 0.5) * mix(0.4, 1.0, uMotion);
+float cs = cos(spin);
+float sn = sin(spin);
+p.xz = mat2(cs, sn, -sn, cs) * p.xz;
+n.xz = mat2(cs, sn, -sn, cs) * n.xz;`,
+      }),
+    );
   }
   const dust = createParticles(ctx, {
     count: 9000,
