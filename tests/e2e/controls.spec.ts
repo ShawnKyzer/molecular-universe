@@ -1,7 +1,20 @@
 import { expect, test } from '@playwright/test';
-import { open, ready, state, watchErrors } from './support';
+import { open, ready, state, watchErrors, type Hook } from './support';
 
 test.describe('controls', () => {
+  test('draws at most about 30 frames a second, to keep laptops cool', async ({ page }) => {
+    await open(page, 'scene=protein&seed=1');
+    const shortest = await page.evaluate(async () => {
+      let least = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 60; i++) {
+        await new Promise(requestAnimationFrame);
+        least = Math.min(least, (window as unknown as { __mu: Hook }).__mu.info().frameMs);
+      }
+      return least;
+    });
+    expect(shortest).toBeGreaterThan(29);
+  });
+
   test('space pauses and resumes', async ({ page }) => {
     await open(page, 'scene=protein&seed=1');
     await page.keyboard.press('Space');

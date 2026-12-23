@@ -21,6 +21,8 @@ import { SettingsPanel } from './ui/settings-panel';
 
 const BRIDGE_PARTICLES = 40_000;
 const MAX_STEP = 0.05;
+/** About 30 frames a second, to keep laptops cool. The slack picks a whole number of refreshes at 60 to 240 Hz. */
+const MIN_FRAME_MS = 1000 / 30 - 4;
 const SETTLE_SECONDS = 8;
 /** Extra orbit in radians per second for each step of camera speed above 1. */
 const ORBIT_RATE = 0.045;
@@ -200,6 +202,7 @@ export class App {
   }
 
   #tick(now: number): void {
+    if (now - this.#last < MIN_FRAME_MS) return;
     this.#frameMs = now - this.#last;
     this.#last = now;
     if (this.#lost) return;

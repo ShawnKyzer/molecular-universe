@@ -1,5 +1,5 @@
 import type { TierName } from '../types';
-import { RENDER_SCALES, TIER_NAMES } from './quality';
+import { RENDER_SCALES } from './quality';
 
 export interface QualityChange {
   tier: TierName;
@@ -9,15 +9,17 @@ export interface QualityChange {
 const WINDOW = 60;
 const SLOW_MS = 14.5;
 const FAST_MS = 8;
-/** Without a GPU timer only frame time is known; at 60 Hz it never drops below 16.7 ms. */
-const SLOW_FRAME_MS = 18.5;
+/** Without a GPU timer only frame time is known; with the frame cap it is 28 to 40 ms, depending on the display. */
+const SLOW_FRAME_MS = 45;
 const COOLDOWN_MS = 20_000;
 /** A level that was too slow is not tried again for this long. */
 const CEILING_MS = 180_000;
 
-/** Levels from best to worst: render scale drops first, then the tier at the lowest scale. */
+/**
+ * Levels from best to worst: render scale drops first, then the tier at the lowest scale. Ultra is only a manual
+ * choice: spare GPU time is better left as less heat.
+ */
 const LEVELS: readonly QualityChange[] = [
-  { tier: 'ultra', scale: 1 },
   ...RENDER_SCALES.map((scale): QualityChange => ({ tier: 'high', scale })),
   { tier: 'medium', scale: 0.6 },
   { tier: 'low', scale: 0.6 },
@@ -25,18 +27,13 @@ const LEVELS: readonly QualityChange[] = [
 
 /** Picks render scale and tier from measured load, with hysteresis so quality never flickers. */
 export class Governor {
-  #level: number;
+  #level = 0;
   #samples: number[] = [];
   #slowWindows = 0;
   #fastWindows = 0;
   #lastChange = Number.NEGATIVE_INFINITY;
   #ceiling = 0;
   #ceilingUntil = 0;
-
-  constructor(start: TierName = 'high') {
-    this.#level = LEVELS.findIndex((level) => level.tier === start);
-    if (this.#level < 0) throw new RangeError(`unknown tier ${TIER_NAMES.join(', ')}`);
-  }
 
   get level(): QualityChange {
     return LEVELS[this.#level]!;

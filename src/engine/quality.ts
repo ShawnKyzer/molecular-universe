@@ -1,7 +1,5 @@
 import type { QualityTier, TierName } from '../types';
 
-export const TIER_NAMES: readonly TierName[] = ['low', 'medium', 'high', 'ultra'];
-
 export const TIERS: Readonly<Record<TierName, QualityTier>> = {
   low: { name: 'low', particles: 0.3, dofTaps: 0, raySteps: 32, transmission: 0.35, shadows: 0 },
   medium: { name: 'medium', particles: 0.6, dofTaps: 16, raySteps: 48, transmission: 0.5, shadows: 1024 },

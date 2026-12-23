@@ -49,7 +49,11 @@ test('does not climb back to a level that was just too slow', () => {
   expect(run(governor, 5, 150, 3000)).toEqual([]);
 });
 
-test('without a GPU timer, vsync-bound frames are not slow but 25 ms frames are', () => {
-  expect(run(new Governor(), null, 60)).toEqual([]);
-  expect(run(new Governor(), null, 3, 0, 25)).toHaveLength(1);
+test('without a GPU timer, capped frames are not slow but 50 ms frames are', () => {
+  expect(run(new Governor(), null, 60, 0, 40)).toEqual([]);
+  expect(run(new Governor(), null, 3, 0, 50)).toHaveLength(1);
+});
+
+test('automatic quality never climbs above high, however light the load', () => {
+  expect(run(new Governor(), 2, 600)).toEqual([]);
 });
