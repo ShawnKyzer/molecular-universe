@@ -81,9 +81,13 @@ export function stripGeometry(steps: number): InstancedBufferGeometry {
   return geometry;
 }
 
+/**
+ * Centroid sampling matters: with multisampling a plain varying is extrapolated past the edge of a strip seen
+ * edge-on, and one such pixel blooms over the whole frame. Vertex shaders must declare the pair the same way.
+ */
 export const STRIP_FRAGMENT = /* glsl */ `
-varying vec3 vColor;
-varying float vSide;
+centroid varying vec3 vColor;
+centroid varying float vSide;
 void main() {
   // Unlit parts must not write depth.
   if (dot(vColor, vec3(1.0)) < 0.01) discard;
@@ -147,8 +151,8 @@ uniform float uLength;
 uniform float uScale;
 attribute vec4 aStrand;
 attribute vec3 aTint;
-varying vec3 vColor;
-varying float vSide;
+centroid varying vec3 vColor;
+centroid varying float vSide;
 vec3 place(float lag) {
   vec3 p = mu_past(aStrand.x, uAt - lag * uLength);
   // Strands part from each other as they age.
@@ -262,8 +266,8 @@ ${PATHS}
 uniform float uStrength;
 uniform vec3 uColor;
 attribute vec4 aPair;
-varying vec3 vColor;
-varying float vSide;
+centroid varying vec3 vColor;
+centroid varying float vSide;
 vec3 place(float k) {
   vec3 a = mu_past(aPair.x, uAt);
   vec3 b = mu_past(aPair.y, uAt);

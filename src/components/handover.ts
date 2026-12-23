@@ -225,8 +225,8 @@ uniform float uMotion;
 uniform float uPresence;
 uniform vec2 uResolution;
 uniform vec3 uLight;
-varying vec3 vColor;
-varying float vSide;
+centroid varying vec3 vColor;
+centroid varying float vSide;
 ${FLIGHT}
 void main() {
   float lag = position.x;
