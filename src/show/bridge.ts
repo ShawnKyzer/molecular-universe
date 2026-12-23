@@ -129,10 +129,12 @@ void main() {
   float world = mix(0.05, 0.15, aSeed.w * aSeed.w * aSeed.w);
   float pixels = world * projectionMatrix[1][1] * uResolution.y * 0.5 / max(depth, 0.1);
   gl_PointSize = clamp(pixels, 1.5, 40.0);
-  float energy = min(1.0, pixels * pixels / 2.25);
+  // Bound integrated light as a stream passes the lens, independently of display resolution.
+  float relativeSize = pixels / uResolution.y;
+  float energy = min(1.0, pixels * pixels / 2.25) / (1.0 + 62500.0 * relativeSize * relativeSize);
   float life = smoothstep(0.0, 0.16, k) * (1.0 - smoothstep(0.82, 1.0, k));
   float near = smoothstep(1.5, 8.0, depth);
-  vColor = mix(uColorA, uColorB, aSeed.z) * life * energy * near * 1.15;
+  vColor = mix(uColorA, uColorB, aSeed.z) * life * energy * near * 0.65;
 }`;
 
 const FRAGMENT = /* glsl */ `

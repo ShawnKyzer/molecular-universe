@@ -13,7 +13,7 @@ const FAST_MS = 8;
 const SLOW_FRAME_MS = 18.5;
 const COOLDOWN_MS = 20_000;
 /** A level that was too slow is not tried again for this long. */
-const CEILING_MS = 600_000;
+const CEILING_MS = 180_000;
 
 /** Levels from best to worst: render scale drops first, then the tier at the lowest scale. */
 const LEVELS: readonly QualityChange[] = [

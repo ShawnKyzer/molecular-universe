@@ -15,12 +15,13 @@ import { Bridge } from './show/bridge';
 import { Director, type LiveScene } from './show/director';
 import type { CameraPose, LifeScene, LightPreset, SceneId, TierName } from './types';
 import { Input } from './ui/input';
-import { TRANSITION_SECONDS } from './show/transition';
+import { TRANSITION_SECONDS, type BridgeStyle } from './show/transition';
 import { Overlay } from './ui/overlay';
 import { SettingsPanel } from './ui/settings-panel';
 
 const BRIDGE_PARTICLES = 40_000;
 const MAX_STEP = 0.05;
+const SETTLE_SECONDS = 8;
 /** Extra orbit in radians per second for each step of camera speed above 1. */
 const ORBIT_RATE = 0.045;
 const UP = new Vector3(0, 1, 0);
@@ -56,6 +57,8 @@ export class App {
   #mounts = new Map<LifeScene, Group>();
   #yaw = 0;
   #debugYaw = 0;
+  #holdRotation = false;
+  #bridgeStyle: BridgeStyle | null = null;
   #cleanup = new AbortController();
 
   constructor(root: HTMLElement, query: URLSearchParams) {
@@ -65,6 +68,7 @@ export class App {
     const settings = this.#store.value;
     const debug = query.has('debug');
     this.#frozen = debug && query.has('freeze');
+    this.#holdRotation = debug && query.has('hold');
     const forced = debug ? (query.get('quality') as TierName | null) : null;
     this.#tier = forced ?? (settings.quality === 'auto' ? 'high' : settings.quality);
     if (debug) this.#debugYaw = Number(query.get('yaw') ?? 0);
@@ -110,7 +114,7 @@ export class App {
       enabled: settings.scenes,
       settings: {
         sceneSeconds: () => this.#forcedSeconds(query) ?? this.#store.value.sceneSeconds,
-        autoRotate: () => this.#store.value.autoRotate && !this.#frozen,
+        autoRotate: () => this.#store.value.autoRotate && !this.#frozen && !this.#holdRotation,
         motion: () => (this.#reducedMotion ? 0.35 : 1),
       },
       host: {
@@ -138,6 +142,7 @@ export class App {
         },
         compile: (scene) => this.#stage.compile(scene.root),
         beginBridge: (from, to, style) => {
+          this.#bridgeStyle = style;
           if (from) setPresenceEnabled(from.root, true);
           setPresenceEnabled(to.root, true);
           this.#align(to);
@@ -146,6 +151,7 @@ export class App {
           this.#bridge.begin(from && this.#surfaceOf(from, n), this.#surfaceOf(to, n), style);
         },
         endBridge: () => {
+          this.#bridgeStyle = null;
           this.#bridge.end();
           const scene = this.#director.current?.scene;
           if (scene) setPresenceEnabled(scene.root, false);
@@ -206,7 +212,10 @@ export class App {
 
     const gpu = this.#stage.timer.poll();
     if (gpu !== null) this.#gpuMs = gpu;
-    if (this.#store.value.quality === 'auto' && !this.#frozen && !this.#director.transition) {
+    // Clocks ramp up and textures arrive in the first seconds of a scene; judging then would lower quality for good.
+    const { current, transition } = this.#director;
+    const settled = !this.#frozen && !transition && (current?.t ?? 0) > SETTLE_SECONDS;
+    if (this.#store.value.quality === 'auto' && settled) {
       if (gpu === null && this.#stage.timer.supported) return;
       const change = this.#governor.sample(gpu, this.#frameMs, now);
       if (change) {
@@ -355,14 +364,16 @@ export class App {
   async #escape(): Promise<void> {
     if (this.#panel.isOpen) this.#panel.close();
     else if (document.fullscreenElement) await document.exitFullscreen();
-    else if (window.desktop && matchMedia('(display-mode: fullscreen)').matches)
-      window.desktop.toggleFullscreen();
+    else if (window.desktop && fillsScreen()) window.desktop.toggleFullscreen();
   }
 
   #exposeHook(): void {
     const { renderer } = this.#stage;
     window.__mu = {
-      goTo: (id: SceneId) => this.#director.goTo(id),
+      goTo: (id: SceneId, seed?: number) => this.#director.goTo(id, seed),
+      holdRotation: (hold: boolean) => {
+        this.#holdRotation = hold;
+      },
       seek: (t: number) => {
         this.#director.seek(t);
         this.#director.advance(0);
@@ -374,6 +385,7 @@ export class App {
         const { current } = this.#director;
         return {
           ...state,
+          bridgeStyle: this.#bridgeStyle,
           ready: state.phase === 'playing',
           seconds: current?.seconds ?? 0,
           paused: this.#paused,
@@ -406,4 +418,9 @@ export class App {
     this.#bridge.dispose();
     this.#stage.dispose();
   }
+}
+
+/** Electron reports no display mode for a fullscreen window. */
+function fillsScreen(): boolean {
+  return innerWidth >= screen.width && innerHeight >= screen.height;
 }

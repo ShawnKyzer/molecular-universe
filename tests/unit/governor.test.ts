@@ -46,7 +46,7 @@ test('does not climb back to a level that was just too slow', () => {
   const governor = new Governor();
   run(governor, 18, 3);
   expect(governor.level.scale).toBe(0.85);
-  expect(run(governor, 5, 300, 3000)).toEqual([]);
+  expect(run(governor, 5, 150, 3000)).toEqual([]);
 });
 
 test('without a GPU timer, vsync-bound frames are not slow but 25 ms frames are', () => {
