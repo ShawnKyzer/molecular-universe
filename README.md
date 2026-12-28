@@ -49,7 +49,12 @@ cd ~/Downloads
 sudo apt install ./molecular-universe_1.1.0_amd64.deb
 ```
 
-Open **Molecular Universe** from the app grid. To start it automatically when idle, close the app and run `molecular-universe --enable-autostart` as your normal user.
+Open **Molecular Universe** from the app grid. For automatic playback when idle, close the app and install the GNOME JavaScript runtime (`gjs`) required by the optional service. Enable the service as your normal user:
+
+```sh
+sudo apt install gjs
+molecular-universe --enable-autostart
+```
 
 **Remove:** Run `molecular-universe --disable-autostart` to stop the service, then `sudo apt remove molecular-universe` to uninstall the app.
 
@@ -113,9 +118,9 @@ Twelve scenes dissolve into one another in real time. Captions distinguish exper
 
 | Protein Architecture | DNA and Genetics | Inside the Human Cell |
 | --- | --- | --- |
-| ![A protein chain folded into a compact three-dimensional structure](docs/media/protein.jpg) | ![Two strands of DNA twisting into a double helix](docs/media/dna.jpg) | ![A close view of structures inside a human cell](docs/media/cell.jpg) |
+| ![A folded protein shown as a multicolored ribbon](docs/media/protein.jpg) | ![Two strands of DNA twisting into a double helix](docs/media/dna.jpg) | ![Cutaway of a mitochondrion showing its folded inner membrane](docs/media/cell.jpg) |
 | **Neural Universe** | **Antibodies and Biologics** | **Pharmaceutical Crystallization** |
-| ![Branching neurons connected in a network](docs/media/neurons.jpg) | ![The molecular structure of an antibody](docs/media/antibodies.jpg) | ![Paracetamol molecules arranged in a repeating crystal lattice](docs/media/crystal.jpg) |
+| ![Branching neurons connected in a network](docs/media/neurons.jpg) | ![The Y-shaped molecular surface of an antibody](docs/media/antibodies.jpg) | ![Light reflecting from the facets of growing paracetamol crystals](docs/media/crystal.jpg) |
 
 The other six scenes explore everyday molecules, chemical reactions, stem cells, drug discovery, atomic orbitals and a continuous zoom from atoms to life.
 

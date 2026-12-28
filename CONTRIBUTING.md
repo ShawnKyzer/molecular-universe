@@ -11,7 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by the server (usually `http://localhost:5173`). Use a browser with hardware acceleration and WebGL 2. The [desktop shortcuts](README.md#controls) also work here. On Linux, `npm run desktop` builds and launches the unpackaged Electron app.
+Open the local URL printed by the server (usually `http://localhost:5173`). Use a browser with hardware acceleration and WebGL 2. The [desktop shortcuts](README.md#controls) also work here.
+
+For the unpackaged Linux desktop app, run `npx install-electron` once after `npm ci` to download the Electron binary, then `npm run desktop` to build and launch the app.
 
 The [design notes](docs/design.md) describe the renderer and show. Start with the [scene registry](src/scenes/index.ts) to find a scene or the [caption cards](src/data/cards.ts) for its scientific sources.
 
@@ -67,7 +69,7 @@ Use the matching platform. These commands write to `release/` without publishing
 | `npm run dist:mac-saver` | Universal `MolecularUniverse.saver` and `MolecularUniverse.saver.zip` |
 | `npm run dist:win` | x64 installer, portable app, app ZIP, `MolecularUniverse.scr` and unpacked screensaver ZIP |
 
-`npm run icons` regenerates `desktop/icon.icns` and `desktop/icon.ico` from `desktop/icon.png`. See the [packaging configuration](electron-builder.yml) and [release workflow](.github/workflows/release.yml) for filenames. When changing the package version, update the versioned download links and Ubuntu install example in the [README](README.md#download) too.
+`npm run icons` regenerates `desktop/icon.icns` and `desktop/icon.ico` from `desktop/icon.png`. See the [packaging configuration](electron-builder.yml) and [release workflow](.github/workflows/release.yml) for filenames. When changing the package version, update both version fields in [macos/Info.plist](macos/Info.plist), the versioned download links and the Ubuntu install example in the [README](README.md#download).
 
 ## Run a kiosk or reception display
 
