@@ -22,6 +22,82 @@ runs offline and sends nothing anywhere.
 The line at the bottom of each caption says whether you see an experimental structure, a computed model or an
 artistic interpretation.
 
+## Install (macOS)
+
+Two downloads are provided for macOS: a native `.saver` screensaver bundle and a standalone
+`Molecular Universe.app`.
+
+### Native screensaver (`MolecularUniverse.saver`)
+
+Download `MolecularUniverse.saver.zip` from the latest release, unzip it, and double-click
+`MolecularUniverse.saver` (or move it into `~/Library/Screen Savers`). Then open
+**System Settings → Screen Saver**, choose **Molecular Universe**, and use **Options…** to adjust scenes,
+quality and sound.
+
+### Standalone app (`.dmg`)
+
+Download the `.dmg` for Apple Silicon (`arm64`) or Intel (`x64`), drag **Molecular Universe.app** to
+`Applications`, and open it like any other program.
+
+If you prefer the app's own idle launcher instead of the system `.saver` module, register the user
+`LaunchAgent`:
+
+```sh
+"/Applications/Molecular Universe.app/Contents/MacOS/Molecular Universe" --enable-autostart
+```
+
+To change the idle delay or time limit for the `LaunchAgent`, create
+`~/Library/Application Support/Molecular Universe/idle.json` (or `~/.config/molecular-universe/idle.json`)
+with the same fields shown under Ubuntu below.
+
+To remove it:
+
+```sh
+"/Applications/Molecular Universe.app/Contents/MacOS/Molecular Universe" --disable-autostart
+rm -rf "/Applications/Molecular Universe.app" ~/Library/Screen\ Savers/MolecularUniverse.saver
+```
+
+## Install (Windows 10 and 11)
+
+Windows releases include a single-file `.scr` screensaver, an unpacked screensaver archive, and a desktop
+installer `.exe`.
+
+### Windows screensaver (`.scr`)
+
+Download `MolecularUniverse.scr` from the latest release, place it in a permanent folder, right-click
+`MolecularUniverse.scr` and choose **Install**. Windows opens **Screen Saver Settings** with
+**Molecular Universe** selected; click **Settings…** there to configure scenes and graphics quality, or set
+the wait time and check **On resume, display logon screen**.
+
+An unpacked archive (`molecular-universe_<version>_x64_win-screensaver.zip`) is also available for faster cold
+starts without single-file extraction: extract the folder and run `install-screensaver.cmd`, which copies the
+bundle to `%LOCALAPPDATA%\MolecularUniverse\screensaver` and opens **Screen Saver Settings**.
+
+### Desktop app (`.exe`)
+
+Run `molecular-universe_1.0.1_x64.exe` to install **Molecular Universe** in the Start Menu and on the Desktop.
+To have the installed app watch for idle time in the background via the user `Run` registry entry:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\molecular-universe\Molecular Universe.exe" --enable-autostart
+```
+
+Idle thresholds for the background helper can be set in `%APPDATA%\Molecular Universe\idle.json` (or
+`%USERPROFILE%\.config\molecular-universe\idle.json`):
+
+```json
+{ "startAfterSeconds": 120, "stopAfterMinutes": 15, "runOnBattery": false }
+```
+
+To remove the background helper and uninstall:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\molecular-universe\Molecular Universe.exe" --disable-autostart
+```
+
+Then uninstall **Molecular Universe** from **Settings → Apps → Installed apps** (and set **Screen Saver** back
+to **None** in **Screen Saver Settings** if you installed the `.scr`).
+
 ## Install (Ubuntu 24.04, GNOME)
 
 Download the `.deb` from the latest release, then:
@@ -105,8 +181,12 @@ npm run build && npm run e2e
 sh tests/integration/idle.sh  # isolated D-Bus tests, not the live desktop
 npm run shots -- --scene=dna --seeds=1,2 --gpu   # frames for review in artifacts/
 npm run soak           # 200 transitions: leaks, stalls, flashes
+npm run icons          # desktop/icon.icns and desktop/icon.ico from desktop/icon.png
 npm run desktop        # Electron, unpackaged
-npm run dist           # release/*.deb
+npm run dist:linux     # release/*.deb (same as npm run dist)
+npm run dist:mac       # release/*.dmg and release/*.zip (macOS)
+npm run dist:mac-saver # release/MolecularUniverse.saver and .saver.zip (macOS)
+npm run dist:win       # release/*.exe, release/*.zip, and release/MolecularUniverse.scr
 ```
 
 `?debug` adds a test hook and the parameters `scene`, `seed`, `t`, `freeze`, `seconds` and `quality`;

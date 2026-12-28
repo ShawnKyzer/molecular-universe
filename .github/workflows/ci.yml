@@ -4,8 +4,12 @@ on:
   pull_request:
 jobs:
   check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -17,3 +21,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npm run build:desktop
+      - name: Compile macOS ScreenSaver bundle
+        if: matrix.os == 'macos-latest'
+        run: npm run dist:mac-saver
