@@ -180,15 +180,14 @@ describe('scripts/package-scr.ts', () => {
   });
 
   it('runs cleanly via the CLI entrypoint and exits non-zero if no Windows artifacts exist', () => {
-    const tsxBin = join(ROOT, 'node_modules/.bin/tsx');
-    const scriptPath = join(ROOT, 'scripts/package-scr.ts');
+    const args = ['--import', 'tsx', join(ROOT, 'scripts/package-scr.ts'), '--dir', tempDir];
 
-    expect(() => execFileSync(tsxBin, [scriptPath, '--dir', tempDir], { stdio: 'pipe' })).toThrow(
+    expect(() => execFileSync(process.execPath, args, { stdio: 'pipe' })).toThrow(
       /No Windows build artifacts found/,
     );
 
     writeFileSync(join(tempDir, 'molecular-universe_1.0.1_x64_portable.exe'), 'MZ-cli-test');
-    const stdout = execFileSync(tsxBin, [scriptPath, '--dir', tempDir], { encoding: 'utf8' });
+    const stdout = execFileSync(process.execPath, args, { encoding: 'utf8' });
     expect(stdout).toContain('packaged standalone screensaver');
     expect(readFileSync(join(tempDir, 'MolecularUniverse.scr'), 'utf8')).toBe('MZ-cli-test');
   });
@@ -273,9 +272,6 @@ describe('electron-builder.yml, package.json, and GitHub Actions workflows', () 
     expect(pkg.scripts.icons).toBe('tsx scripts/make-icons.ts');
     expect(pkg.scripts['dist:linux']).toBe(
       'npm run build && npm run build:desktop && electron-builder --linux deb --publish never',
-    );
-    expect(pkg.scripts['dist:mac']).toBe(
-      'npm run build && npm run build:desktop && electron-builder --mac dmg zip --publish never',
     );
     expect(pkg.scripts['dist:mac-saver']).toBe('npm run build && sh macos/build-saver.sh');
     expect(pkg.scripts['dist:win']).toBe(

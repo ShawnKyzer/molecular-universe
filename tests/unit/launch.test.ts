@@ -71,7 +71,8 @@ function alive(pid: number): boolean {
   }
 }
 
-describe('launch.sh', () => {
+// The Linux launcher relies on /bin/sh and POSIX process signals.
+describe.skipIf(process.platform === 'win32')('launch.sh', () => {
   it('stops at the first profile that runs, with its environment and flags', async () => {
     machine();
     expect(await launch(['--screensaver', 'two words'])).toBe(0);

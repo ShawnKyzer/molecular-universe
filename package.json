@@ -25,7 +25,7 @@
     "dist": "npm run build && npm run build:desktop && electron-builder --linux deb --publish never",
     "icons": "tsx scripts/make-icons.ts",
     "dist:linux": "npm run build && npm run build:desktop && electron-builder --linux deb --publish never",
-    "dist:mac": "npm run build && npm run build:desktop && electron-builder --mac dmg zip --publish never",
+    "dist:mac": "npm run build && npm run build:desktop && electron-builder --mac --publish never",
     "dist:mac-saver": "npm run build && sh macos/build-saver.sh",
     "dist:win": "npm run build && npm run build:desktop && electron-builder --win nsis portable zip --publish never && tsx scripts/package-scr.ts"
   },
