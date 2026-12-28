@@ -27,6 +27,7 @@ linux:
     - target: deb
       arch: x64
 mac:
+  artifactName: molecular-universe_${version}_mac_${arch}.${ext}
   category: public.app-category.education
   icon: desktop/icon.icns
   darkModeSupport: true
