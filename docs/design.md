@@ -2,13 +2,9 @@
 
 ## Context
 
-Build **Molecular Universe**: a relaxing, documentary-quality, real-time 3D life-science screensaver with 12 scenes, for a Slimbook laptop (Slimbook OS 24 / Ubuntu 24.04 base, GNOME 46 on Wayland). It must start by itself when idle, run offline and indefinitely, and live in a new **private** GitHub repo `ShawnKyzer/molecular-universe`. Protein, DNA and Stem Cells are built and polished first; the other nine follow to the same standard. Do not stop after the flagship scenes: build, run, inspect rendered frames, fix, refine, then continue.
+These notes describe the original Linux design for **Molecular Universe**, a real-time 3D screensaver with twelve life-science scenes. The target was offline playback on Ubuntu 24.04 with GNOME 46 on Wayland, starting after two idle minutes on AC power and stopping on input. See the [README](../README.md) for current platform support and settings.
 
-End state: `npm run dist` yields a `.deb`; once installed, two idle minutes on AC power start the screensaver on the RTX 5070, and any input ends it.
-
-**Working directory:** `/home/shawnk/Documents/screensaver` (empty, not yet a git repo).
-
-### Machine facts (verified)
+### Reference hardware and test environment
 
 - GPUs: NVIDIA RTX 5070 Laptop 8 GB (`renderD128`, drives external DP-1 at 3440×1440@60) and AMD Radeon 890M. PRIME mode `on-demand`, so apps get AMD unless directed.
 - Chrome 159 headless WebGL2 landed on the RTX 5070 with `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json` plus `--use-angle=gl-egl --ignore-gpu-blocklist`; also with `--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist`. `EXT_color_buffer_float` and `EXT_disjoint_timer_query_webgl2` exist in both. Headless Chrome without these flags has no WebGL2.
@@ -16,7 +12,7 @@ End state: `npm run dist` yields a `.deb`; once installed, two idle minutes on A
 - GNOME: `idle-delay` 300 s, `lock-enabled` true, `lock-delay` 0. GNOME dims the internal panel at half of `idle-delay` (150 s).
 - Mutter 46: idle watches do not fire while an idle inhibitor is held; when it is released they re-arm from the last input, so GNOME blanks and locks at once if the user is still away. A crash therefore fails secure.
 - `kernel.apparmor_restrict_unprivileged_userns=1`: Electron's sandbox needs the AppArmor profile that electron-builder's deb installs.
-- Present: node 22.23.2, npm, gh (logged in as ShawnKyzer, `repo` and `workflow` scopes), google-chrome, gjs 1.80, ffmpeg. Absent: cargo, xscreensaver, swayidle.
+- Tools: Node 22.23.2, npm, Google Chrome, GJS 1.80 and FFmpeg.
 
 ## Global Constraints
 

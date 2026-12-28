@@ -81,6 +81,15 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Require every download before publishing
+        working-directory: release-assets
+        run: |
+          prefix="molecular-universe_${GITHUB_REF_NAME#v}"
+          for file in MolecularUniverse.{saver.zip,scr} \
+            "${prefix}"_amd64.deb "${prefix}"_mac_{arm64,x64}.{dmg,zip} \
+            "${prefix}"_x64{.exe,_portable.exe,.zip,_win-screensaver.zip}; do
+            test -s "$file" || { echo "::error::Missing release asset: $file"; exit 1; }
+          done
       - uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*

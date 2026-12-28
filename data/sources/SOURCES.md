@@ -44,4 +44,6 @@ are in the public domain in the United States; NLM asks to be acknowledged as th
 
 | File | Structure |
 |---|---|
-| `2007205.cif` | Paracetamol form I at 150 K, *Acta Cryst.* C54, 653–655 (1998), doi:10.1107/S0108270197018386 |
+| `2007205.cif` | Paracetamol form I at 150 K |
+
+D. Yu. Naumov, M. A. Vasilchenko and J. A. K. Howard, [The Monoclinic Form of Acetaminophen at 150 K](https://doi.org/10.1107/S0108270197018386), *Acta Cryst.* C54, 653–655 (1998).
