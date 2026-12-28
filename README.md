@@ -1,204 +1,128 @@
 # Molecular Universe
 
-A real-time 3D life-science screensaver. Twelve scenes, from a single atom to a network of neurons, are drawn
-live on the graphics card from real molecular structures, and they dissolve into each other without a cut. It
-runs offline and sends nothing anywhere.
+[![Latest release](https://img.shields.io/github/v/release/ShawnKyzer/molecular-universe)](https://github.com/ShawnKyzer/molecular-universe/releases/latest)
+[![Build and tests](https://github.com/ShawnKyzer/molecular-universe/actions/workflows/ci.yml/badge.svg)](https://github.com/ShawnKyzer/molecular-universe/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-| | |
-|---|---|
-| Protein Architecture | Ribbon, atoms and surface of ubiquitin, GFP or haemoglobin |
-| The Chemistry of Life | Caffeine, ATP, vitamin C and seven other molecules |
-| Chemical Reactions | Acid and base, oxidation, and a redox reaction, atom by atom |
-| DNA and Genetics | Along the major groove, then out to nucleosomes |
-| Stem Cells | Division, then a neuron, a muscle fibre or a red blood cell |
-| Antibodies | A whole IgG, then trastuzumab binding HER2 |
-| Inside the Cell | Membrane, cytoskeleton, mitochondrion, ER, Golgi, nucleus |
-| Drug Discovery | Imatinib finds its pocket in the Abl kinase |
-| Neural Universe | Impulses crossing a grown network |
-| The Atomic World | Hydrogen orbitals, water, a crystal lattice |
-| Crystallization | Paracetamol from solution to crystal |
-| From Atoms to Life | Nine scales in one zoom |
+A **real-time 3D screensaver and desktop app** for Windows, macOS and Ubuntu. Follow a strand of DNA into a nucleosome, watch a crystal grow, or trace a signal across a network of neurons.
 
-The line at the bottom of each caption says whether you see an experimental structure, a computed model or an
-artistic interpretation.
+![Animated highlights from Molecular Universe, moving between molecular structures, cells and branching neurons](docs/media/highlights.gif)
 
-## Install (macOS)
+**[Download](#download)** · [Install or uninstall](#install-or-uninstall) · [Controls](#controls) · [Scene gallery](#scene-gallery) · [Contribute](CONTRIBUTING.md)
 
-Two downloads are provided for macOS: a native `.saver` screensaver bundle and a standalone
-`Molecular Universe.app`.
+## Download
 
-### Native screensaver (`MolecularUniverse.saver`)
+Choose the **screensaver** to start automatically when you step away, or the **desktop app** to explore at your own pace. On Ubuntu, one package does both. You need graphics support for WebGL 2.
 
-Download `MolecularUniverse.saver.zip` from the latest release, unzip it, and double-click
-`MolecularUniverse.saver` (or move it into `~/Library/Screen Savers`). Then open
-**System Settings → Screen Saver**, choose **Molecular Universe**, and use **Options…** to adjust scenes,
-quality and sound.
+| Platform | Screensaver | Desktop app |
+| --- | --- | --- |
+| Windows 10 or 11 (x64) | [Single file (.scr)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/MolecularUniverse.scr) | [Installer (.exe)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_x64.exe) · [Portable (.exe)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_x64_portable.exe) |
+| macOS | [Universal saver (.zip), macOS 13+](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/MolecularUniverse.saver.zip) | [Apple silicon (.dmg)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_mac_arm64.dmg) · [Intel (.dmg)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_mac_x64.dmg) |
+| Ubuntu 24.04 (GNOME, x86-64) | Optional idle service in the app | [Ubuntu package (.deb)](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_amd64.deb) |
 
-### Standalone app (`.dmg`)
+[All downloads and release notes](https://github.com/ShawnKyzer/molecular-universe/releases/latest) include ZIP alternatives. On a Mac, check **Apple menu → About This Mac**: an Apple M-series chip means Apple silicon.
 
-Download the `.dmg` for Apple Silicon (`arm64`) or Intel (`x64`), drag **Molecular Universe.app** to
-`Applications`, and open it like any other program.
+> **Before opening a download:** These builds have no verified publisher signature. Windows SmartScreen or macOS Gatekeeper may warn you or block them. A `.scr` is executable software, too. Download only from this project's releases. If blocked or unsure, cancel rather than disabling protections. You can also [review and build the source](CONTRIBUTING.md).
 
-If you prefer the app's own idle launcher instead of the system `.saver` module, register the user
-`LaunchAgent`:
+## Install or uninstall
+
+### Windows
+
+- **Screensaver:** Save `MolecularUniverse.scr` in a folder where you'll keep it. Right-click it and choose **Install** (on Windows 11, look under **Show more options**). In **Screen Saver Settings**, choose **Settings…** to customize the show, set **Wait**, then click **Apply**. The small monitor preview stays blank; use **Preview** for the full-screen show.
+- **App:** Run the installer and open **Molecular Universe** from Start. For the portable edition, just open the downloaded `.exe`.
+- **Remove:** Search Start for **Change screen saver**, choose **(None)** and click **Apply** before deleting the `.scr`. Uninstall the app under **Settings → Apps**, or delete the portable file.
+
+For faster screensaver startup, [download the unpacked screensaver ZIP](https://github.com/ShawnKyzer/molecular-universe/releases/latest/download/molecular-universe_1.1.0_x64_win-screensaver.zip), extract it and run `install-screensaver.cmd`. Keep the installed files together. To remove them, deselect the saver as above, then delete `%LOCALAPPDATA%\MolecularUniverse\screensaver`.
+
+### macOS
+
+- **Screensaver:** Double-click the ZIP, then `MolecularUniverse.saver`. Install for your account. Search **System Settings** for **Screen Saver**, choose **Molecular Universe** and open **Options** for palette, graphics quality, captions and audio. Set the start delay under **Lock Screen**.
+- **App:** Open the `.dmg`, drag **Molecular Universe** to **Applications**, then open it there. The native saver has its own settings, separate from the app.
+- **Remove:** Select another saver. In Finder, choose **Go → Go to Folder…**, enter `~/Library/Screen Savers` and move `MolecularUniverse.saver` to the Trash. For an all-users install, use `/Library/Screen Savers` instead. Quit the app and move it from **Applications** to the Trash.
+
+### Ubuntu
+
+Save the `.deb` to **Downloads**. Open Terminal and run:
+
+```sh
+cd ~/Downloads
+sudo apt install ./molecular-universe_1.1.0_amd64.deb
+```
+
+Open **Molecular Universe** from the app grid. To start it automatically when idle, close the app and run `molecular-universe --enable-autostart` as your normal user.
+
+**Remove:** Run `molecular-universe --disable-autostart` to stop the service, then `sudo apt remove molecular-universe` to uninstall the app.
+
+## Controls
+
+In **screensaver mode**, move the mouse or press a key to dismiss the show. For shortcuts, open the **desktop app** instead.
+
+| Key | Action |
+| --- | --- |
+| **S** | Open or close settings |
+| **Space** | Pause or resume |
+| **←** / **→** / **R** | Previous, next or random scene |
+| **I** / **M** | Toggle scientific captions or ambient sound |
+| **F** | Toggle fullscreen |
+| **Esc** | Close settings or leave fullscreen |
+
+Pick your favorite scenes, adjust their duration, slow the camera, enable reduced motion or add your own logo. **Auto** graphics quality adapts to your GPU. The show targets about 30 frames per second and runs offline.
+
+## Idle time and locking
+
+**A screensaver is not a lock.** Fullscreen playback can keep the display awake. Use your system's password-on-resume settings or lock manually before leaving. On Windows, check **On resume, display logon screen** in Screen Saver Settings.
+
+The app's optional idle helper starts after **2 minutes** of inactivity on mains power and stops after **15 minutes** or when you unplug. These defaults don't control the native macOS or Windows screensavers.
+
+On GNOME, the helper starts earlier if needed to beat screen blanking by 10 seconds. Videos, calls or a locked session can prevent startup. If automatic locking is due when you return, the helper requests a GNOME lock and waits up to 1.5 seconds. **If locking fails or times out, your desktop may be visible.** Check the service with `systemctl --user status molecular-universe-idle`.
+
+<details>
+<summary>Use the app's idle helper on macOS or Windows, or change its timing</summary>
+
+Use this **instead of** a system screensaver. Run the command for your installed app, adjusting the path if necessary. Before uninstalling, run it again with `--disable-autostart` in place of `--enable-autostart`.
+
+**macOS Terminal** (per-user LaunchAgent):
 
 ```sh
 "/Applications/Molecular Universe.app/Contents/MacOS/Molecular Universe" --enable-autostart
 ```
 
-To change the idle delay or time limit for the `LaunchAgent`, create
-`~/Library/Application Support/Molecular Universe/idle.json` (or `~/.config/molecular-universe/idle.json`)
-with the same fields shown under Ubuntu below.
-
-To remove it:
-
-```sh
-"/Applications/Molecular Universe.app/Contents/MacOS/Molecular Universe" --disable-autostart
-rm -rf "/Applications/Molecular Universe.app" ~/Library/Screen\ Savers/MolecularUniverse.saver
-```
-
-## Install (Windows 10 and 11)
-
-Windows releases include a single-file `.scr` screensaver, an unpacked screensaver archive, and a desktop
-installer `.exe`.
-
-### Windows screensaver (`.scr`)
-
-Download `MolecularUniverse.scr` from the latest release, place it in a permanent folder, right-click
-`MolecularUniverse.scr` and choose **Install**. Windows opens **Screen Saver Settings** with
-**Molecular Universe** selected; click **Settings…** there to configure scenes and graphics quality, or set
-the wait time and check **On resume, display logon screen**.
-
-An unpacked archive (`molecular-universe_<version>_x64_win-screensaver.zip`) is also available for faster cold
-starts without single-file extraction: extract the folder and run `install-screensaver.cmd`, which copies the
-bundle to `%LOCALAPPDATA%\MolecularUniverse\screensaver` and opens **Screen Saver Settings**.
-
-### Desktop app (`.exe`)
-
-Run `molecular-universe_1.0.1_x64.exe` to install **Molecular Universe** in the Start Menu and on the Desktop.
-To have the installed app watch for idle time in the background via the user `Run` registry entry:
+**Windows PowerShell** (per-user Run entry; sign out and back in after disabling to end the current helper):
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\molecular-universe\Molecular Universe.exe" --enable-autostart
 ```
 
-Idle thresholds for the background helper can be set in `%APPDATA%\Molecular Universe\idle.json` (or
-`%USERPROFILE%\.config\molecular-universe\idle.json`):
+To customize the helper, create `idle.json` in the folder below, creating the folder if needed:
+
+- Ubuntu: `~/.config/molecular-universe/`
+- macOS: `~/Library/Application Support/Molecular Universe/`
+- Windows: `%APPDATA%\Molecular Universe\`
 
 ```json
 { "startAfterSeconds": 120, "stopAfterMinutes": 15, "runOnBattery": false }
 ```
 
-To remove the background helper and uninstall:
+Set `stopAfterMinutes` to `0` for no time limit. On macOS and Windows, `~/.config/molecular-universe/idle.json` takes precedence over the app folder if present.
 
-```powershell
-& "$env:LOCALAPPDATA\Programs\molecular-universe\Molecular Universe.exe" --disable-autostart
-```
+</details>
 
-Then uninstall **Molecular Universe** from **Settings → Apps → Installed apps** (and set **Screen Saver** back
-to **None** in **Screen Saver Settings** if you installed the `.scr`).
+## Scene gallery
 
-## Install (Ubuntu 24.04, GNOME)
+Twelve scenes dissolve into one another in real time. Captions distinguish experimental structures from computed models and artistic interpretations.
 
-Download the `.deb` from the latest release, then:
+| Protein Architecture | DNA and Genetics | Inside the Human Cell |
+| --- | --- | --- |
+| ![A protein chain folded into a compact three-dimensional structure](docs/media/protein.jpg) | ![Two strands of DNA twisting into a double helix](docs/media/dna.jpg) | ![A close view of structures inside a human cell](docs/media/cell.jpg) |
+| **Neural Universe** | **Antibodies and Biologics** | **Pharmaceutical Crystallization** |
+| ![Branching neurons connected in a network](docs/media/neurons.jpg) | ![The molecular structure of an antibody](docs/media/antibodies.jpg) | ![Paracetamol molecules arranged in a repeating crystal lattice](docs/media/crystal.jpg) |
 
-```sh
-sudo apt install ./molecular-universe_1.0.1_amd64.deb
-molecular-universe --enable-autostart
-```
+The other six scenes explore everyday molecules, chemical reactions, stem cells, drug discovery, atomic orbitals and a continuous zoom from atoms to life.
 
-`--enable-autostart` starts a small user service that opens the screensaver after two minutes without input, on
-mains power only. Moving the mouse or pressing a key ends it. If you were away longer than your GNOME lock time,
-the helper requests a GNOME lock before closing the screensaver. It waits up to 1.5 seconds for confirmation.
-The screensaver is not a security boundary: if GNOME cannot lock, the desktop may be visible.
-Unplugging the charger ends the screensaver.
+## Credits and license
 
-You can also open **Molecular Universe** from the app grid and use it like any other program.
+Molecular Universe is open source under the [MIT License](LICENSE). See [Contributing](CONTRIBUTING.md) to run it from source, set up a kiosk display or suggest a change.
 
-### Change the delay or the time limit
-
-Create `~/.config/molecular-universe/idle.json` (create the directory first if needed):
-
-```json
-{ "startAfterSeconds": 120, "stopAfterMinutes": 15, "runOnBattery": false }
-```
-
-After `stopAfterMinutes` the screensaver ends and GNOME blanks and locks the screen as usual; `0` means no limit.
-If GNOME's own "Screen Blank" time is shorter, the screensaver starts ten seconds before it.
-
-### When it does not start
-
-- Another program holds the screen awake: a video, a call, or the Caffeine extension. This is intended.
-- The laptop runs on battery, or the session is locked.
-- `systemctl --user status molecular-universe-idle` shows what the service is doing.
-
-### Uninstall
-
-```sh
-molecular-universe --disable-autostart
-sudo apt remove molecular-universe
-rm -r ~/.config/molecular-universe
-```
-
-## Controls
-
-| Key | Action |
-|---|---|
-| F | Fullscreen |
-| Space | Pause or resume |
-| → / ← | Next or previous scene |
-| R | Random scene |
-| I | Scientific information |
-| M | Ambient sound |
-| S | Settings |
-| Esc | Close the settings, or leave fullscreen |
-
-As a screensaver it takes no shortcuts: any input ends it. Open the app from the grid to change its settings;
-both use the same ones. Settings cover the scenes and their length, animation and camera speed, particle density,
-graphics quality, bloom, depth of field, palette, information, rotation, sound, a company logo and reduced motion.
-With quality on "auto" the resolution and detail drop when the graphics card is too slow; "ultra" is only used when
-chosen. The picture is drawn about 30 times a second to limit heat and power use.
-
-## On a reception display or in a browser
-
-`npm run build` writes a self-contained page to `dist/`. Serve that folder with any web server and open it in a
-Chromium-based browser with hardware acceleration:
-
-```sh
-npx vite preview --port 4173
-google-chrome --kiosk --autoplay-policy=no-user-gesture-required http://localhost:4173
-```
-
-## Development
-
-Needs Node 22.12 or later. GPU tests need Google Chrome and an NVIDIA GPU.
-
-```sh
-npm install
-npm run dev            # the app at http://localhost:5173
-npm run typecheck && npm run lint && npm test
-npm run build && npm run e2e
-sh tests/integration/idle.sh  # isolated D-Bus tests, not the live desktop
-npm run shots -- --scene=dna --seeds=1,2 --gpu   # frames for review in artifacts/
-npm run soak           # 200 transitions: leaks, stalls, flashes
-npm run icons          # desktop/icon.icns and desktop/icon.ico from desktop/icon.png
-npm run desktop        # Electron, unpackaged
-npm run dist:linux     # release/*.deb (same as npm run dist)
-npm run dist:mac       # release/*.dmg and release/*.zip (macOS)
-npm run dist:mac-saver # release/MolecularUniverse.saver and .saver.zip (macOS)
-npm run dist:win       # release/*.exe, release/*.zip, and release/MolecularUniverse.scr
-```
-
-`?debug` adds a test hook and the parameters `scene`, `seed`, `t`, `freeze`, `seconds` and `quality`;
-`dev/turntable.html?specimen=molecule` shows one component.
-
-Scientific data is baked ahead of time. `npm run fetch-sources` downloads missing originals to `data/sources/`,
-and `npm run bake` turns them into `public/data/`. The format is described in `docs/data-format.md`, the design in
-`docs/design.md`.
-
-## Data credits
-
-Protein and nucleic acid structures: RCSB Protein Data Bank (1UBQ, 1EMA, 4HHB, 1HZH, 1N8Z, 2HYY, 1BNA, 1KX5; CC0).
-Small molecules: PubChem, National Library of Medicine. Paracetamol crystal: Crystallography Open Database 2007205
-(CC0). Details and licences are in `data/sources/SOURCES.md`; every caption's source is in `src/data/cards.ts`.
-Typeface: Inter, SIL Open Font License.
+- **Structures:** Protein Data Bank via RCSB PDB (CC0) and paracetamol crystal data from the Crystallography Open Database, entry 2007205 (CC0).
+- **Small molecules:** PubChem, National Library of Medicine, National Institutes of Health. See the [data sources and terms](data/sources/SOURCES.md) and [scientific caption references](src/data/cards.ts).
+- **Typeface:** [Inter](https://rsms.me/inter/) by The Inter Project Authors, [SIL Open Font License 1.1](https://openfontlicense.org/open-font-license-official-text/).
