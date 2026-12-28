@@ -184,6 +184,7 @@ export class App {
       escape: () => void this.#escape(),
     });
     this.#input.enabled = window.desktop?.mode !== 'screensaver';
+    if (query.has('settings') && this.#input.enabled) this.#panel.open();
     this.#sound.setVolume(settings.volume);
     this.#sound.setEnabled(settings.sound);
     this.#store.subscribe((next, changed) => this.#apply(next, changed));

@@ -254,3 +254,64 @@ test('autostart writes and removes the systemd unit', () => {
     '--user daemon-reload',
   ]);
 });
+
+test('Windows /s flag enters screensaver mode', async () => {
+  const page = await start('nvidia', '/S');
+  await probe(page);
+  await expect
+    .poll(async () => (await windows())[0])
+    .toMatchObject({
+      visible: true,
+      fullscreen: true,
+      onTop: true,
+    });
+  expect(await page.evaluate(() => (window as { desktop?: DesktopBridge }).desktop?.mode)).toBe(
+    'screensaver',
+  );
+  expect(await page.evaluate(() => getComputedStyle(document.body).cursor)).toBe('none');
+});
+
+for (const flag of ['/c:131942', '--settings'] as const) {
+  test(`${flag} opens manual mode with the settings panel open`, async () => {
+    const page = await launch('nvidia', resolve('dist'), [flag]);
+    expect(page.url()).toBe('app://bundle/?settings=1');
+    expect(await page.evaluate(() => (window as { desktop?: DesktopBridge }).desktop?.mode)).toBe('manual');
+    await expect(page.locator('.mu-panel')).toBeVisible();
+  });
+}
+
+for (const previewArgs of [['/p', '131942'], ['/p:131942'], ['-p', '131942']] as const) {
+  test(`Windows preview flag ${previewArgs.join(' ')} exits 0 immediately without opening windows`, () => {
+    const result = spawnSync(electron, ['--no-sandbox', '.', ...previewArgs], {
+      env: { ...process.env, XDG_CONFIG_HOME: home },
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(0);
+  });
+}
+
+test('screensaver --dismiss-on-input ignores grace-period jitter and quits on key press', async () => {
+  const page = await start('nvidia', '--screensaver', '--dismiss-on-input');
+  await probe(page);
+  await expect.poll(async () => (await windows())[0]?.visible).toBe(true);
+  // Input during the 750 ms startup grace period must not dismiss the screensaver.
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(900);
+  expect((await windows())[0]?.visible).toBe(true);
+
+  const exited = exitCode(app!);
+  await page.keyboard.press('Space').catch(() => undefined);
+  expect(await exited).toBe(0);
+});
+
+test('screensaver --dismiss-on-input quits on mouse movement after grace period', async () => {
+  const page = await start('nvidia', '--screensaver', '--dismiss-on-input');
+  await probe(page);
+  await expect.poll(async () => (await windows())[0]?.visible).toBe(true);
+  await page.waitForTimeout(900);
+
+  const exited = exitCode(app!);
+  await page.mouse.move(100, 100);
+  await page.mouse.move(140, 140).catch(() => undefined);
+  expect(await exited).toBe(0);
+});
